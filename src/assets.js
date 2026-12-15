@@ -9,14 +9,15 @@ export const models = {};
 
 // Download progress by bytes: every file the loaders finish (models, buffers, textures) adds its size from the
 // build-time list in vite.config.js; the big mage file also reports bytes while it streams in.
-const SIZES = __ASSET_SIZES__, TOTAL = Object.values(SIZES).reduce((a, b) => a + b, 0);
+const SIZES = __ASSET_SIZES__;
+const expected = new Set(Object.keys(SIZES).filter((k) => k.startsWith('nature/')));   // + the hero being loaded
 const finished = new Set(); let streaming = 0;
 const keyOf = (url) => { const m = /models\/(.+?)(\?|$)/.exec(url); return m ? decodeURIComponent(m[1]) : null; };
 THREE.DefaultLoadingManager.onProgress = (url) => { const k = keyOf(url); if (k && SIZES[k]) finished.add(k); };
 /** 0..1 share of all model/texture bytes downloaded so far */
 export function downloadProgress() {
-  let b = streaming; for (const k of finished) b += SIZES[k];
-  return TOTAL ? Math.min(1, b / TOTAL) : 1;
+  let b = streaming, total = 0; for (const k of expected) { total += SIZES[k] || 0; if (finished.has(k)) b += SIZES[k] || 0; }
+  return total ? Math.min(1, b / total) : 1;
 }
 
 // Many models share one texture file (the bark is used by 10 trees). With three's cache on, each image is fetched and
@@ -43,8 +44,13 @@ export async function loadModels(names, onProgress) {
   }));
   THREE.Cache.clear(); THREE.Cache.enabled = false;   // don't keep the raw files around after loading
 }
-export const loadMage = () => loader.loadAsync(`${import.meta.env.BASE_URL}models/kaykit/Mage.glb`,
-  (e) => { if (!finished.has('kaykit/Mage.glb')) streaming = e.loaded; }).then((g) => { streaming = 0; return g; });
+// playable characters, built by tools/make-heroes.cjs
+export const HEROES = ['Mage', 'Witch'];
+export function loadHero(name) {
+  const key = `kaykit/${name}.glb`; expected.add(key);
+  return loader.loadAsync(`${import.meta.env.BASE_URL}models/${key}`, (e) => { if (!finished.has(key)) streaming = e.loaded; })
+    .then((g) => { streaming = 0; return g; });
+}
 
 // geometry + material of every mesh part of a model, baked into the model's root space
 export function parts(name) {

@@ -24,6 +24,8 @@ export function createUI() {
     ready() { load.target = 1; load.done = true; },
     setCount(n, total = 10) { count.textContent = `${n} / ${total}`; counter.classList.remove('pop'); void counter.offsetWidth; counter.classList.add('pop'); setTimeout(() => counter.classList.remove('pop'), 260); },
     finale() { msg.classList.add('show'); },
+    hideFinale() { msg.classList.remove('show'); },
+    reset(total = 10) { count.textContent = `0 / ${total}`; msg.classList.remove('show'); },
     setMode(m) { hint.textContent = (document.body.classList.contains('pad') ? PAD_HINTS : document.body.classList.contains('touch') ? TOUCH_HINTS : lockMode ? HINTS : DRAG_HINTS)[m]; hint.style.opacity = '0.9'; clearTimeout(hintTimer); hintTimer = setTimeout(() => { hint.style.opacity = '0'; }, m === 'dark' ? 9000 : 6000);
       charges.classList.toggle('on', m === 'dark'); },
     setCharges(n, progress, max) { const sb = document.querySelector('.tsun'); if (sb) sb.dataset.n = n; dots.forEach((d, i) => { d.style.display = i < max ? '' : 'none'; d.classList.toggle('full', i < n); d.style.setProperty('--fill', i === n ? progress.toFixed(3) : i < n ? 1 : 0); }); },

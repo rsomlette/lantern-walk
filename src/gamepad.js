@@ -71,14 +71,14 @@ export function setupGamepad({ player, modes, desktop, ui, unlock, audio }) {
     const items = menuItems();
     if (items) {   // ---- in a menu ----
       if (ownsStick) { player.analog.on = false; ownsStick = false; }
-      if (!items.some((e) => e.classList.contains('padfocus'))) { if (anyInput) { focusIdx = Math.max(0, items.findIndex((e) => e.classList.contains('primary') || e.classList.contains('current'))); highlight(items); } }
+      if (!items.some((e) => e.classList.contains('padfocus'))) { if (anyInput) { const def = items.findIndex((e) => e.hasAttribute('data-default')); focusIdx = def >= 0 ? def : Math.max(0, items.findIndex((e) => e.classList.contains('primary') || e.closest('.cards') || (e.dataset.mode && e.classList.contains('current')))); highlight(items); } }
       else {
         const v = btn(UP) || ly < -0.5 ? -1 : btn(DOWN) || ly > 0.5 ? 1 : 0, h = btn(LEFT) || lx < -0.5 ? -1 : btn(RIGHT) || lx > 0.5 ? 1 : 0;
         const dir = v || h;
         if (dir) { navT -= dt; if (navHeld !== dir || navT <= 0) { navigate(items, dir, !v && !!h); navT = navHeld === dir ? 0.12 : 0.4; navHeld = dir; } } else navHeld = 0;
         if (pressed(A)) press(items[focusIdx]);
       }
-      if ((pressed(B) || pressed(MENU)) && desktop.paused) { clearHighlight(); desktop.resume({ lock: false }); }
+      if ((pressed(B) || pressed(MENU)) && desktop.menuOpen) { clearHighlight(); desktop.resume({ lock: false }); }
     } else {       // ---- playing ----
       clearHighlight();
       if (lm > 0) { player.analog.x = lx * lm / Math.hypot(lx, ly); player.analog.y = -ly * lm / Math.hypot(lx, ly); player.analog.on = true; ownsStick = true; }

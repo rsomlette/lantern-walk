@@ -187,6 +187,7 @@ export function createModes(ctx) {
 
   return {
     setMode, update, throwAt, throwAhead, get mode() { return mode; },
+    restart() { charges = 0; cap = 0; rechargeT = 0; cooldown = 0; setMode(mode); },   // suns back to none, lanterns dark again
     throwAtAim,
     state: () => ({ mode, charges, capacity: cap, cooldown: +cooldown.toFixed(2), active: suns.filter((s) => s.state !== 'idle').length,
       suns: suns.filter((s) => s.state === 'burn').map((s) => ({ x: +s.to.x.toFixed(1), z: +s.to.z.toFixed(1), k: +s.k.toFixed(2) })),

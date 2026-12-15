@@ -1,6 +1,7 @@
 // Dusk Forest — entry: renderer, loading, world assembly, main loop, debug hook (window.__game).
 import * as THREE from 'three';
-import { loadModels, loadMage, downloadProgress, wind } from './assets.js';
+import { loadModels, loadHero, downloadProgress, wind } from './assets.js';
+import { initialHero, setupHeroes } from './heroes.js';
 import { buildTerrain, buildWater, pathCurve } from './terrain.js';
 import { buildWorld, glowUniforms } from './world.js';
 import { FOG, buildSky, skyEnvMap, buildLights, buildLanterns, buildPointLights, buildPools, lightTime } from './lighting.js';
@@ -47,7 +48,8 @@ async function start() {
   // loading bar: downloads fill 0–85 %, then each build step gets its share and lets the screen redraw before it runs
   const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   let downloading = true; const watch = () => { if (!downloading) return; ui.progress(0.85 * downloadProgress()); requestAnimationFrame(watch); }; watch();
-  const [, mageGltf] = await Promise.all([loadModels(MODELS), loadMage()]);
+  const hero = initialHero();
+  const [, mageGltf] = await Promise.all([loadModels(MODELS), loadHero(hero)]);
   downloading = false; ui.progress(0.86, 'growing the forest'); await frame();
   const world = buildWorld();
   ui.progress(0.91, 'lighting the lanterns'); await frame();
@@ -65,7 +67,7 @@ async function start() {
     ...world.lanternSpots.map((v) => ({ x: v.x, z: v.y, r: 2.8, color: new THREE.Color('#ffb35a'), phase: 0, period: 5, strength: 0.4 })),
   ];
   const orbOffset = poolDefs.length;
-  world.orbSpots.forEach((v) => poolDefs.push({ x: v.x, z: v.y, r: 1.7, color: new THREE.Color('#ffd27a'), phase: 0, period: 2, strength: 0.42 }));
+  world.orbSpots.forEach((v) => poolDefs.push({ x: v.x, z: v.y, r: 1.7, color: new THREE.Color('#8cc0ff'), phase: 0, period: 2, strength: 0.42 }));
   const sunOffset = poolDefs.length;   // 3 pools reserved for thrown suns (dark mode)
   for (let i = 0; i < 3; i++) poolDefs.push({ x: 0, z: -200, r: 6.5, color: new THREE.Color('#ffe2a8'), phase: 0, period: 1000, strength: 0 });
   const G = world.glowGroups.length, L = world.lanternSpots.length;
@@ -93,11 +95,11 @@ async function start() {
   let peek = null;
   const fwd = new THREE.Vector3(), tick = { player: {}, cam: {}, stream: {} };
 
-  let flareT = -1;
+  let flareT = -1, runT = 0, endT = -1;   // runT: time played this run (not while paused); endT: time since the finale
   orbs.onCollect = (n, o) => {
     ui.setCount(n); bus.emit('orb', { n, total: orbs.orbs.length, x: o.position.x, y: o.position.y, z: o.position.z });
     if (n === orbs.orbs.length) bus.emit('finale', { x: player.root.position.x, y: player.root.position.y, z: player.root.position.z });
-    if (n === orbs.orbs.length) { player.cheer(); flareT = 0; ui.finale();
+    if (n === orbs.orbs.length) { player.cheer(); flareT = 0; endT = 0; ui.finale();
       world.glowGroups.filter((g) => g.ring).forEach((g, i) => setTimeout(() => fx.sparks.userData.burst(new THREE.Vector3(g.x, player.root.position.y + 1.2, g.z), 24, g.color), i * 90)); }
   };
 
@@ -120,6 +122,11 @@ async function start() {
       Object.assign(tick.stream, { x: bx, z: streamZ(bx), dist: bd }); tick.gust = gustAt(pp.x, pp.z, t); tick.t = t; tick.dt = dt; tick.mode = modes.mode; tick.collected = orbs.collected; bus.emit('tick', tick); }
     orbs.update(t, dt, player, fx.sparks);
     lights.update(player.root.position, camera);
+    runT += dt;
+    if (endT >= 0 && (endT += dt) > 5) {   // a few seconds after the finale: the end card
+      endT = -1; ui.hideFinale(); const s = Math.round(runT);
+      desktop.end(`all ${orbs.orbs.length} orbs in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    }
     if (flareT >= 0) { flareT += dt; const k = flareT < 0.4 ? flareT / 0.4 : flareT < 3 ? 1 : Math.max(0, 1 - (flareT - 3) / 1.2); glowUniforms.uBoostRing.value = 1 + k; points.flare = 1 + k; if (flareT > 4.2) flareT = -1; }
     points.update(t); lanterns.userData.update(t); water.userData.update(t);
     fx.mist.userData.update(t, camera); fx.sparks.userData.update(dt); fx.dust.userData.update(dt); windMotes.userData.update(t, dt, player.root.position);
@@ -129,7 +136,7 @@ async function start() {
   });
 
   window.__game = { tickGust: () => tick.gust ?? null, critters: () => critters.debug(), spawnFox: (x, z, h) => critters.spawnFox(x, z, h), setView: (y, p) => player.setView(y, p), peek: (f, t) => { peek = f ? { from: new THREE.Vector3(...f), to: new THREE.Vector3(...t) } : null; },
-    renderer, scene, camera, composer, player: player.root, mixer: player.mixer, orbs: orbs.orbs,
+    renderer, scene, camera, composer, player: player.root, get mixer() { return player.mixer; }, hero: () => heroes.current, chooseHero: (n) => heroes.choose(n), orbs: orbs.orbs,
     collected: () => orbs.collected, teleport: (x, z) => player.teleport(x, z), world, stepFrom: player.stepFrom,
     pathPoints: pathCurve.getSpacedPoints(40).map((v) => [v.x, v.z]),
     info: { trees: world.treeCount, glowingMushrooms: world.glowCount }, ready: true,
@@ -137,14 +144,21 @@ async function start() {
   };
   setupTouch({ player, modes });
   desktop = setupDesktop({ dom: renderer.domElement, player, modes, audio, ui });
+  // restart: everything back to the start of the walk, same mode and character, no reload
+  desktop.onRestart = () => {
+    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); player.reset(0, 30);
+    flareT = -1; endT = -1; runT = 0; glowUniforms.uBoostRing.value = 1; points.flare = 1;
+    bus.emit('restart', {});
+  };
   setupGamepad({ player, modes, desktop, ui, unlock, audio });
+  const heroes = setupHeroes({ player, ui, hero, gltf: mageGltf });
   ui.progress(0.96, 'waking the fireflies'); await frame();
   await renderer.compileAsync(scene, camera).catch(() => {});   // compile shaders now, not as a freeze on the first frame
   await frame(); await frame();                                  // the first real frames (post-processing compiles here)
   ui.ready();
   // ?mode=dusk|dark skips the title menu (used by the automated tests)
   const q = new URLSearchParams(location.search).get('mode');
-  if (q === 'dusk' || q === 'dark') { modes.setMode(q); desktop.start(); }
-  else { player.locked = true; ui.chooseMode().then((m) => { modes.setMode(m); player.locked = false; desktop.start(); }); }
+  if (q === 'dusk' || q === 'dark') { modes.setMode(q); desktop.start(); runT = 0; }
+  else { player.locked = true; ui.chooseMode().then((m) => { modes.setMode(m); player.locked = false; desktop.start(); runT = 0; }); }
 }
 start().catch((e) => { console.error(e); document.getElementById('loading').textContent = 'failed to load: ' + e.message; });

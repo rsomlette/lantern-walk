@@ -13,7 +13,7 @@
       padding: 8px 18px; border-radius: 999px; background: rgba(20, 14, 40, .45); text-shadow: 0 2px 8px rgba(0,0,0,.6);
       box-shadow: 0 4px 24px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,224,138,.25); transition: transform .25s cubic-bezier(.3,1.8,.5,1); }
     #counter.pop { transform: scale(1.22); }
-    #counter .dot { color: #ffe08a; text-shadow: 0 0 12px #ffd060, 0 0 24px #ffb020; margin-right: 6px; }
+    #counter .dot { color: #b8dcff; text-shadow: 0 0 12px #7fb6ff, 0 0 24px #4f8fff; margin-right: 6px; }   /* orbs are moon-blue; suns are gold */
     #hint { position: absolute; bottom: 34px; width: 100%; text-align: center; font-size: 18px; opacity: .9; transition: opacity 1.2s;
       text-shadow: 0 2px 10px rgba(0,0,0,.8); letter-spacing: .4px; }
     #msg { position: absolute; top: 38%; width: 100%; text-align: center; font-size: 48px; font-weight: 700; opacity: 0;
@@ -38,6 +38,12 @@
       text-shadow: 0 0 22px rgba(255,200,90,.6), 0 0 60px rgba(200,120,255,.45); }
     #menu p.sub { margin: 0 0 34px; text-align: center; color: #c9b8ff; letter-spacing: 1.5px; }
     #menu .cards { display: flex; gap: 26px; justify-content: center; }
+    /* character choice */
+    #menu .heroes { display: flex; gap: 10px; justify-content: center; align-items: center; margin: -14px 0 26px; color: #c9b8ff; letter-spacing: 1px; font-size: 15px; }
+    #menu .heroes button { width: auto; padding: 8px 16px; border-radius: 999px; font-size: 16px; background: rgba(44,30,86,.45); box-shadow: inset 0 0 0 1px rgba(201,184,255,.25); }
+    #menu .heroes button:hover, #menu .heroes button:focus-visible { transform: none; }
+    [data-hero].current { box-shadow: inset 0 0 0 2px #ffd98a !important; background: rgba(255,200,110,.18) !important; color: #fff3c8; }
+    body.hero-loading [data-hero] { opacity: .6; cursor: progress; }
     #menu button { all: unset; cursor: pointer; width: 250px; padding: 24px 22px 22px; border-radius: 18px; text-align: left; color: #f4ecff;
       background: rgba(30,20,60,.55); box-shadow: inset 0 0 0 1px rgba(255,224,138,.18), 0 10px 40px rgba(0,0,0,.45); transition: transform .2s, box-shadow .2s, background .2s; }
     #menu button:hover, #menu button:focus-visible { transform: translateY(-4px); background: rgba(44,30,86,.7); box-shadow: inset 0 0 0 1px rgba(255,224,138,.55), 0 14px 50px rgba(0,0,0,.55), 0 0 40px rgba(255,190,90,.18); }
@@ -86,7 +92,9 @@
       background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,224,138,.18); font-size: 16px; transition: background .15s, box-shadow .15s; }
     #pause button:hover, #pause button:focus-visible { background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,224,138,.5); }
     #pause button.primary { width: 100%; margin-bottom: 12px; font-size: 19px; font-weight: 700; background: rgba(255,200,110,.2); color: #fff3c8; }
-    #pause .modes, #pause .row { display: flex; gap: 10px; margin-bottom: 12px; } #pause .modes button, #pause .row button { flex: 1; }
+    #pause-end { margin: -6px 0 14px; color: #ffe9b0; text-align: center; letter-spacing: .5px; } #pause-end:empty { display: none; }
+    body.ended #restart { background: rgba(255,200,110,.25); color: #fff3c8; font-weight: 700; box-shadow: inset 0 0 0 2px rgba(255,214,140,.8); }
+        #pause .modes, #pause .row { display: flex; gap: 10px; margin-bottom: 12px; } #pause .modes button, #pause .row button { flex: 1; }
     #pause .modes button.current { background: rgba(255,200,110,.22); box-shadow: inset 0 0 0 2px rgba(255,214,140,.8); }
     #pause kbd { font: 11px ui-monospace, monospace; padding: 2px 6px; border-radius: 5px; background: rgba(255,255,255,.12); color: #d8ccff; }
     #pause .opts { display: grid; gap: 8px; margin: 4px 2px 14px; font-size: 14px; color: #d8ccff; }
@@ -124,10 +132,11 @@
     <div id="menu">
       <div>
         <h1>Dusk Forest</h1>
-        <p class="sub">a little mage's lantern walk</p>
+        <p class="sub">a little lantern walk through the woods</p>
+        <div class="heroes"><span>Play as</span><button data-hero="Mage">🧙‍♂️ the Mage</button><button data-hero="Witch">🧙‍♀️ the Witch</button></div>
         <div class="cards">
           <button id="dusk"><kbd>1</kbd><span class="ic">🌆</span><b>Dusk</b><small>The forest at twilight: glowing mushrooms, lanterns and fireflies light the path.</small></button>
-          <button id="dark"><kbd>2</kbd><span class="ic">🌑</span><b>Pitch Black</b><small>No moon. Your staff is the only light. Click to throw a little sun where the ring is (or F): 3 charges, they recharge. Touch a dark lantern to wake it.</small></button>
+          <button id="dark"><kbd>2</kbd><span class="ic">🌑</span><b>Pitch Black</b><small>No moon. Your staff is the only light. Each orb you find fills your staff with a little sun to throw where the ring is (click or F). Touch a dark lantern to wake it.</small></button>
         </div>
       </div>
     </div>
@@ -135,13 +144,15 @@
     <div id="pause">
       <div class="panel">
         <h2>Paused</h2>
+        <p id="pause-end"></p>
         <button id="resume" class="primary">▶&nbsp; Resume <kbd>Enter</kbd></button>
         <div class="modes"><button data-mode="dusk">🌆 Dusk <kbd>1</kbd></button><button data-mode="dark">🌑 Pitch Black <kbd>2</kbd></button></div>
+        <div class="modes"><button data-hero="Mage">🧙‍♂️ Mage</button><button data-hero="Witch">🧙‍♀️ Witch</button></div>
         <div class="opts mouse-only">
           <label>Mouse speed <input id="sens" type="range" min="0.3" max="2.5" step="0.05" /></label>
           <label class="check"><input id="invert" type="checkbox" /> Invert mouse up/down</label>
         </div>
-        <div class="row"><button id="sound">Sound: <span>on</span> <kbd>M</kbd></button><button id="restart">Start over</button></div>
+        <div class="row"><button id="sound">Sound: <span>on</span> <kbd>M</kbd></button><button id="restart">↺&nbsp; Restart <kbd>R</kbd></button></div>
         <p id="pause-note"></p>
         <p class="keys mouse-only">Mouse: look · WASD: move · Shift: run · Space: jump · wheel: zoom · click or F: throw a sun (Pitch Black) · Esc: this menu</p>
       </div>

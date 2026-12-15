@@ -46,6 +46,14 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     for (const b of menu.querySelectorAll('[data-mode]')) b.classList.toggle('current', b.dataset.mode === modes.mode);
     soundBtn.querySelector('span').textContent = audio?.muted ? 'off' : 'on';
   }
+  const title = menu.querySelector('h2'), resumeLabel = resumeBtn.innerHTML, restartLabel = $('restart').innerHTML;
+  function setEnded(on, text = '') {   // the end of the walk reuses this menu: "Play again" first, "Keep exploring" to stay
+    state.ended = on; document.body.classList.toggle('ended', on);
+    title.textContent = on ? 'The forest is awake ✨' : 'Paused';
+    resumeBtn.innerHTML = on ? '▶&nbsp; Keep exploring' : resumeLabel;
+    $('restart').innerHTML = on ? '↺&nbsp; Play again' : restartLabel; $('restart').toggleAttribute('data-default', on);
+    $('pause-end').textContent = text;
+  }
   function pause() {
     if (state.paused || !state.started) return;
     state.paused = true; player.locked = true; note.textContent = '';
@@ -53,19 +61,28 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     if (audio?.ctx.state === 'running') audio.ctx.suspend();   // sound stops too, and resumes where it left off
     if (locked()) document.exitPointerLock();
   }
+  // the end card: the same menu over the still-running forest (the finale music plays on); only she stands still
+  function showEnd(text) {
+    if (!state.started || state.paused || state.ended) return;
+    setEnded(true, text); player.locked = true; note.textContent = '';
+    refresh(); menu.classList.add('show'); document.body.classList.add('paused');
+    if (locked()) document.exitPointerLock();
+  }
   function resume({ lock: relock = true } = {}) {
-    if (!state.paused) return;
+    if (!state.paused && !state.ended) return;
+    if (state.ended) setEnded(false);
     state.paused = false; player.locked = false; menu.classList.remove('show'); document.body.classList.remove('paused');
     if (audio?.ctx.state === 'suspended') audio.ctx.resume();
     if (relock && !player.padActive) lock();   // controller players don't need the mouse captured
   }
-  document.addEventListener('pointerlockchange', () => { lockedAt = performance.now(); document.body.classList.toggle('mouselook', locked()); if (!locked() && state.started) pause(); });
-  addEventListener('blur', () => { if (lockMode && state.started) pause(); });
+  document.addEventListener('pointerlockchange', () => { lockedAt = performance.now(); document.body.classList.toggle('mouselook', locked()); if (!locked() && state.started && !state.ended) pause(); });
+  addEventListener('blur', () => { if (lockMode && state.started && !state.ended) pause(); });
   addEventListener('keydown', (e) => {
     if (!state.started) return;
-    if (e.code === 'Escape') { if (state.paused) { if (!lockMode) resume(); } else pause(); return; }   // with lock, the browser's Esc releases the mouse → pause
-    if (!state.paused) return;
-    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); resume(); }
+    if (e.code === 'Escape') { if (state.ended) resume(); else if (state.paused) { if (!lockMode) resume(); } else pause(); return; }   // with lock, the browser's Esc releases the mouse → pause
+    if (!state.paused && !state.ended) return;
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); state.ended ? restartNow() : resume(); }
+    if (e.code === 'KeyR') restartNow();
     if (e.code === 'Digit1' || e.code === 'Numpad1') { modes.setMode('dusk'); refresh(); }
     if (e.code === 'Digit2' || e.code === 'Numpad2') { modes.setMode('dark'); refresh(); }
     if (e.code === 'KeyM') setTimeout(refresh, 0);   // main.js toggles the sound
@@ -73,13 +90,18 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
   resumeBtn.onclick = () => resume();
   for (const b of menu.querySelectorAll('[data-mode]')) b.onclick = () => { modes.setMode(b.dataset.mode); refresh(); };
   soundBtn.onclick = () => { audio?.setMuted(!audio.muted); refresh(); };
-  $('restart').onclick = () => { location.href = location.pathname; };
+  // restart in place (main.js supplies onRestart); falls back to reloading the page
+  const restartNow = () => { if (api.onRestart) { api.onRestart(); resume(); } else location.href = location.pathname; };
+  $('restart').onclick = restartNow;
   $('pausebtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pause(); });
 
-  return {
+  const api = {
     get paused() { return state.paused; },
-    pause, resume,
+    pause, resume, onRestart: null,
+    get menuOpen() { return state.paused || state.ended; },
+    end: showEnd,
     // call when play begins (inside the click/keypress that chose the mode, so the browser allows capturing the mouse)
     start() { state.started = true; lock(); },
   };
+  return api;
 }

@@ -1,4 +1,4 @@
-// The mage: model + animation state machine, keyboard movement with colliders, staff light, third-person camera.
+// The player character (mage or witch): model + animation state machine, keyboard movement with colliders, staff light, third-person camera.
 import * as THREE from 'three';
 import { radialTexture } from './util.js';
 import { bus } from './events.js';
@@ -9,29 +9,39 @@ const KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', Ar
 
 export function createPlayer(gltf, world, camera, dom, fx) {
   const root = new THREE.Group(); root.name = 'mage';
-  const model = gltf.scene; root.add(model);
-  const box = new THREE.Box3().setFromObject(model); const s = 1.8 / (box.max.y - box.min.y); model.scale.setScalar(s); model.position.y = -box.min.y * s;
-  for (const n of ['1H_Wand', 'Spellbook', 'Spellbook_open']) { const o = model.getObjectByName(n); if (o) o.visible = false; }
-  model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; } });
+  // one staff light for the life of the game (moved to the new staff when the character changes: no shader recompiles)
+  const staffLight = new THREE.PointLight('#ffcf7a', 3, 6, 2); staffLight.name = 'staffLight';
+  let model = null, mixer = null, actions = {}, current = null, tipObj = root;
 
-  // staff tip: warm light + glow sprite at the far end of the staff's long axis
-  const staff = model.getObjectByName('2H_Staff'); const staffLight = new THREE.PointLight('#ffcf7a', 3, 6, 2); staffLight.name = 'staffLight'; let tipObj = root;
-  if (staff) {
-    const bb = new THREE.Box3(); staff.traverse((o) => { if (o.isMesh) { o.geometry.computeBoundingBox(); bb.union(o.geometry.boundingBox); } });
-    const size = bb.getSize(new THREE.Vector3()), ax = size.x > size.y ? (size.x > size.z ? 'x' : 'z') : (size.y > size.z ? 'y' : 'z');
-    const tip = bb.getCenter(new THREE.Vector3()); tip[ax] = bb.max[ax] * 0.97;
-    const holder = new THREE.Group(); holder.position.copy(tip); staff.add(holder); holder.add(staffLight); tipObj = holder;
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture(64, 2.5), color: '#ffcf7a', blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.9 }));
-    glow.scale.setScalar(0.35 / s); holder.add(glow);
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.05 / s, 12, 8), new THREE.MeshStandardMaterial({ color: '#ffe0a0', emissive: '#ffcf7a', emissiveIntensity: 5 })); holder.add(orb);
-  } else root.add(staffLight);
+  // put on a character: model, staff-tip light and glow, animations (keeps doing whatever it was doing)
+  function dress(gltf) {
+    const was = current?.getClip().name;
+    if (model) { mixer.stopAllAction(); root.remove(model); }
+    model = gltf.scene; root.add(model);
+    const box = new THREE.Box3().setFromObject(model); const s = 1.8 / (box.max.y - box.min.y); model.scale.setScalar(s); model.position.y = -box.min.y * s;
+    for (const n of ['1H_Wand', 'Spellbook', 'Spellbook_open']) { const o = model.getObjectByName(n); if (o) o.visible = false; }
+    model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; } });
 
-  // ---- animations ----
-  const mixer = new THREE.AnimationMixer(model), actions = {};
-  for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
-  for (const n of ['Jump_Start', 'Jump_Land', 'PickUp', 'Spellcast_Shoot']) { const a = actions[n]; if (a) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } }
-  if (actions.Cheer) actions.Cheer.setLoop(THREE.LoopRepeat, 2);
-  let current = actions.Idle; current.play();
+    // staff tip: warm light + glow sprite at the far end of the staff's long axis
+    const staff = model.getObjectByName('2H_Staff'); tipObj = root;
+    if (staff) {
+      const bb = new THREE.Box3(); staff.traverse((o) => { if (o.isMesh) { o.geometry.computeBoundingBox(); bb.union(o.geometry.boundingBox); } });
+      const size = bb.getSize(new THREE.Vector3()), ax = size.x > size.y ? (size.x > size.z ? 'x' : 'z') : (size.y > size.z ? 'y' : 'z');
+      const tip = bb.getCenter(new THREE.Vector3()); tip[ax] = bb.max[ax] * 0.97;
+      const holder = new THREE.Group(); holder.position.copy(tip); staff.add(holder); holder.add(staffLight); tipObj = holder;
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture(64, 2.5), color: '#ffcf7a', blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.9 }));
+      glow.scale.setScalar(0.35 / s); holder.add(glow);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.05 / s, 12, 8), new THREE.MeshStandardMaterial({ color: '#ffe0a0', emissive: '#ffcf7a', emissiveIntensity: 5 })); holder.add(orb);
+    } else root.add(staffLight);
+
+    // ---- animations ----
+    mixer = new THREE.AnimationMixer(model); actions = {};
+    for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
+    for (const n of ['Jump_Start', 'Jump_Land', 'PickUp', 'Spellcast_Shoot']) { const a = actions[n]; if (a) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } }
+    if (actions.Cheer) actions.Cheer.setLoop(THREE.LoopRepeat, 2);
+    current = actions[was] ?? actions.Idle; current.play();
+  }
+  dress(gltf);
   const fadeTo = (name, d = 0.2) => { const a = actions[name]; if (!a || a === current) return; a.reset().setEffectiveWeight(1).fadeIn(d).play(); current.fadeOut(d); current = a; };
 
   // ---- input ----
@@ -62,7 +72,9 @@ export function createPlayer(gltf, world, camera, dom, fx) {
   const pos = root.position, vel = new THREE.Vector3(), dir = new THREE.Vector3(), camTarget = new THREE.Vector3(), desired = new THREE.Vector3(), look = new THREE.Vector3();
   let vy = 0, grounded = true, facing = Math.PI, busy = 0, mode = 'ground', clock = 0, dustT = 0, stepD = 0;
   const api = {
-    root, mixer, actions, staffLight, keys, get busy() { return busy; },
+    root, staffLight, keys, get busy() { return busy; }, get mixer() { return mixer; }, get actions() { return actions; },
+    setBody(g) { dress(g); },   // switch character (Mage / Witch)
+    reset(x, z) { api.teleport(x, z); busy = 0; facing = Math.PI; yaw = 0; pitch = 0.4; fadeTo('Idle', 0.1); },   // restart: back to the start, standing
     teleport(x, z) { pos.set(x, world.groundAt(x, z), z); vel.set(0, 0, 0); vy = 0; grounded = true; snapCam = true; },
     pickUp() { if (actions.PickUp) { fadeTo('PickUp', 0.12); busy = 0.75; } },
     cheer() { if (actions.Cheer) { fadeTo('Cheer', 0.25); busy = 3.2; } },
