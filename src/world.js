@@ -105,7 +105,7 @@ export function buildWorld() {
   group.add(instanced(rocks, { castShadow: true }));
 
   // ---- fallen logs (code-built, bark texture) with shelf fungus ----
-  const bark = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/nature/Bark_NormalTree.png`); bark.colorSpace = THREE.SRGBColorSpace; bark.wrapS = bark.wrapT = THREE.RepeatWrapping; bark.repeat.set(2, 2);
+  const bark = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/nature/Bark_NormalTree.webp`); bark.colorSpace = THREE.SRGBColorSpace; bark.wrapS = bark.wrapT = THREE.RepeatWrapping; bark.repeat.set(2, 2);
   const logMats = [new THREE.MeshStandardMaterial({ map: bark, color: '#9a8a7a', roughness: 0.95 }), new THREE.MeshStandardMaterial({ color: '#b8935f', roughness: 0.9 }), new THREE.MeshStandardMaterial({ color: '#b8935f', roughness: 0.9 })];
   const fungus = [];
   for (const [u, side, len, rad] of [[0.14, -5, 4.5, 0.42], [0.36, 5.5, 3.6, 0.36], [0.52, -6, 5, 0.48], [0.69, 5, 4, 0.4], [0.9, -5.5, 3.4, 0.34], [0.22, 7.5, 4.2, 0.45], [0.78, -7, 3.8, 0.38]]) {

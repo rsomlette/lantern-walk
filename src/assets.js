@@ -5,12 +5,29 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const loader = new GLTFLoader();
 export const models = {};
 
+// Many models share one texture file (the bark is used by 10 trees). With three's cache on, each image is fetched and
+// decoded once; shareTextures() then makes those models use one Texture object, so it is uploaded to the GPU once.
+const shared = new Map();   // image -> [Texture]
+const TEX_SLOTS = ['map', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap'];
+function shareTextures(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) for (const k of TEX_SLOTS) {
+      const t = m[k]; if (!t?.image) continue;
+      const list = shared.get(t.image) ?? []; shared.set(t.image, list);
+      const same = list.find((u) => u.wrapS === t.wrapS && u.wrapT === t.wrapT && u.colorSpace === t.colorSpace && u.flipY === t.flipY && u.channel === t.channel);
+      if (same) { if (same !== t) { m[k] = same; t.dispose(); } } else list.push(t);
+    }
+  });
+}
+
 export async function loadModels(names, onProgress) {
-  let done = 0;
+  let done = 0; THREE.Cache.enabled = true;
   await Promise.all(names.map(async (n) => {
     const g = await loader.loadAsync(`${import.meta.env.BASE_URL}models/nature/${n}.gltf`);
-    models[n] = g.scene; onProgress?.(++done / names.length);
+    shareTextures(g.scene); models[n] = g.scene; onProgress?.(++done / names.length);
   }));
+  THREE.Cache.clear(); THREE.Cache.enabled = false;   // don't keep the raw files around after loading
 }
 export const loadMage = () => loader.loadAsync(`${import.meta.env.BASE_URL}models/kaykit/Mage.glb`);
 
