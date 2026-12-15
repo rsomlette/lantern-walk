@@ -1,7 +1,7 @@
 // Frogs on the stream banks and stepping stones: a croaking chorus (one frog sets the others off) that hushes when
 // you come near; get too close and they leap into the water with a plop, coming back once you've gone.
 import { bus } from '../events.js';
-import { streamZ, distToStream, WATER_Y } from '../terrain.js';
+import { streamAt, streamLength, nearestStream, distToStream, WATER_Y } from '../terrain.js';
 import { mat, blob, group, eyes, shineFor, turn, open } from './kit.js';
 import * as THREE from 'three';
 
@@ -25,13 +25,14 @@ export function createFrogs({ scene, world, R, fx, count = 8 }) {
   const spots = [];
   world.stones.forEach((s, i) => { if (i % 2 === 0) spots.push([s.x + 0.15, s.y + 0.1]); });
   for (let n = 0; n < 3000 && spots.length < count; n++) {
-    const x = (R() * 2 - 1) * 34, side = R() < 0.5 ? -1 : 1, z = streamZ(x) + side * (1.85 + R() * 0.4);
+    const p = streamAt(R() * streamLength()), side = R() < 0.5 ? -1 : 1, o = side * (1.85 + R() * 0.4), x = p.x - p.tz * o, z = p.z + p.tx * o;
+    if (Math.max(Math.abs(x), Math.abs(z)) > 34) continue;
     if (!open(world, x, z, 0.2) || distToStream(x, z) < 1.8 || spots.some(([a, b]) => Math.hypot(a - x, b - z) < 2.5)) continue;
     spots.push([x, z]);
   }
   const list = spots.slice(0, count).map(([x, z], i) => {
     const m = model(); m.root.position.set(x, world.groundAt(x, z), z);
-    m.root.rotation.y = (streamZ(x) > z ? 0 : Math.PI) + (R() - 0.5) * 1.2; scene.add(m.root);   // roughly facing the water
+    const w = nearestStream(x, z); m.root.rotation.y = Math.atan2(w.x - x, w.z - z) + (R() - 0.5) * 1.2; scene.add(m.root);   // roughly facing the water
     return { ...m, home: [x, z], state: 'sit', croakIn: 1 + R() * 6, croakT: 0, hush: 0, gone: 0, jump: null, pitch: 0.85 + R() * 0.35, phase: R() * 6, heading: m.root.rotation.y };
   });
 
@@ -61,9 +62,10 @@ export function createFrogs({ scene, world, R, fx, count = 8 }) {
       // hush when she's near; leap into the water when she's very close
       if (dist < (spd > 3.4 ? 7 : 8)) f.hush = 6;
       if (dist < (spd > 3.4 ? 3.6 : 2.3)) {
-        const wz = streamZ(p.x), dz = wz - p.z, len = Math.max(0.8, Math.min(1.6, Math.abs(dz) + 0.3));
-        const s = Math.sign(dz) || 1, ax = Math.sign(p.x - pp.x) * 0.3;   // into the water, a little away from her
-        f.state = 'jump'; f.jump = { x0: p.x, y0: p.y, z0: p.z, x1: p.x + ax, z1: p.z + s * len, t: 0 }; f.heading = Math.atan2(ax, s * len); f.root.rotation.y = f.heading;
+        const w = nearestStream(p.x, p.z), wx = (w.x - p.x) / (w.dist || 1), wz = (w.z - p.z) / (w.dist || 1), len = Math.max(0.8, Math.min(1.6, w.dist + 0.3));
+        const away = Math.sign((p.x - pp.x) * w.tx + (p.z - pp.z) * w.tz) * 0.3;   // into the water, a little away from her (along the stream)
+        const jx = wx * len + w.tx * away, jz = wz * len + w.tz * away;
+        f.state = 'jump'; f.jump = { x0: p.x, y0: p.y, z0: p.z, x1: p.x + jx, z1: p.z + jz, t: 0 }; f.heading = Math.atan2(jx, jz); f.root.rotation.y = f.heading;
         continue;
       }
       f.hush = Math.max(0, f.hush - dt); f.croakIn -= dt;

@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { loadModels, loadHero, downloadProgress, wind } from './assets.js';
 import { initialHero, setupHeroes } from './heroes.js';
-import { buildTerrain, buildWater, pathCurve } from './terrain.js';
+import { buildTerrain, buildWater, pathCurve, initTerrain } from './terrain.js';
+import { classic } from './map/classic.js';
 import { buildWorld, glowUniforms } from './world.js';
 import { FOG, buildSky, skyEnvMap, buildLights, buildLanterns, buildPointLights, buildPools, lightTime } from './lighting.js';
 import { buildFireflies, buildMist, buildSparks, buildDust } from './fx.js';
@@ -16,7 +17,7 @@ import { createAudio } from './audio/engine.js';
 import * as ambience from './audio/ambience.js';
 import * as music from './audio/music.js';
 import * as sfx from './audio/sfx.js';
-import { streamZ } from './terrain.js';
+import { nearestStream, streamAt, streamLength } from './terrain.js';
 import { isTouch, setupTouch } from './touch.js';
 import { setupDesktop } from './desktop.js';
 import { setupGamepad } from './gamepad.js';
@@ -51,6 +52,7 @@ async function start() {
   const hero = initialHero();
   const [, mageGltf] = await Promise.all([loadModels(MODELS), loadHero(hero)]);
   downloading = false; ui.progress(0.86, 'growing the forest'); await frame();
+  const layout = classic; initTerrain(layout);
   const world = buildWorld();
   ui.progress(0.91, 'lighting the lanterns'); await frame();
   scene.add(buildTerrain(world.darkSpots), world.group);
@@ -79,7 +81,7 @@ async function start() {
   const windMotes = buildWindMotes(isTouch() ? { motes: 450, leaves: 40 } : {}); scene.add(windMotes);
 
   const player = createPlayer(mageGltf, world, camera, renderer.domElement, fx);
-  scene.add(player.root); player.teleport(0, 30);
+  scene.add(player.root); player.teleport(...layout.start);
   const orbs = buildOrbs(world.orbSpots, world, pools, orbOffset); scene.add(orbs.group);
   const post = buildPost(renderer, scene, camera, { dof: !isTouch() }), { composer } = post;
   const modes = createModes({ scene, camera, dom: renderer.domElement, player, world, lights, points, lanterns, pools, poolInfo, sky, water, fx, glowUniforms, post, ui });
@@ -88,6 +90,7 @@ async function start() {
   // ---- sound: one AudioContext, unlocked by the first click/key; M mutes ----
   const audio = createAudio({ ctx: new (window.AudioContext || window.webkitAudioContext)(), bus });
   for (const mod of [ambience, music, sfx]) { try { mod.install(audio); } catch (e) { console.warn('audio module failed to install', e); } }
+  bus.emit('world', { clearing: { x: layout.clearing[0], z: layout.clearing[1] }, start: { x: layout.start[0], z: layout.start[1] } });   // where things are, for the sound
   const unlock = () => { if (!desktop.paused) audio.unlock(); }; addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);   // not while paused: the pause menu keeps it quiet
   addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat) { audio.setMuted(!audio.muted); ui.toast(audio.muted ? 'sound off' : 'sound on'); } });
   const interactions = createInteractions({ world, player, fx });
@@ -117,9 +120,9 @@ async function start() {
     player.update(dt); modes.update(t, dt); interactions.update(t, dt); critters.update(t, dt);
     if (post.dof) post.dof.target.set(player.root.position.x, player.root.position.y + 1.0, player.root.position.z);
     camera.getWorldDirection(fwd); audio.setListener(camera.position.x, camera.position.y, camera.position.z, fwd.x, fwd.y, fwd.z);
-    { const pp = player.root.position; let bx = pp.x, bd = 1e9; for (let x = pp.x - 12; x <= pp.x + 12; x += 0.5) { const d = Math.hypot(x - pp.x, streamZ(x) - pp.z); if (d < bd) { bd = d; bx = x; } }
+    { const pp = player.root.position, ns = nearestStream(pp.x, pp.z);
       Object.assign(tick.player, { x: pp.x, y: pp.y, z: pp.z, speed: player.speed, grounded: player.grounded }); Object.assign(tick.cam, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
-      Object.assign(tick.stream, { x: bx, z: streamZ(bx), dist: bd }); tick.gust = gustAt(pp.x, pp.z, t); tick.t = t; tick.dt = dt; tick.mode = modes.mode; tick.collected = orbs.collected; bus.emit('tick', tick); }
+      Object.assign(tick.stream, { x: ns.x, z: ns.z, dist: ns.dist, tx: ns.tx, tz: ns.tz }); tick.gust = gustAt(pp.x, pp.z, t); tick.t = t; tick.dt = dt; tick.mode = modes.mode; tick.collected = orbs.collected; bus.emit('tick', tick); }
     orbs.update(t, dt, player, fx.sparks);
     lights.update(player.root.position, camera);
     runT += dt;
@@ -138,6 +141,7 @@ async function start() {
   window.__game = { tickGust: () => tick.gust ?? null, critters: () => critters.debug(), spawnFox: (x, z, h) => critters.spawnFox(x, z, h), setView: (y, p) => player.setView(y, p), peek: (f, t) => { peek = f ? { from: new THREE.Vector3(...f), to: new THREE.Vector3(...t) } : null; },
     renderer, scene, camera, composer, player: player.root, get mixer() { return player.mixer; }, hero: () => heroes.current, chooseHero: (n) => heroes.choose(n), orbs: orbs.orbs,
     collected: () => orbs.collected, teleport: (x, z) => player.teleport(x, z), world, stepFrom: player.stepFrom,
+    layout,
     pathPoints: pathCurve.getSpacedPoints(40).map((v) => [v.x, v.z]),
     info: { trees: world.treeCount, glowingMushrooms: world.glowCount }, ready: true,
     audio, get mode() { return modes.mode; }, setMode: (m) => modes.setMode(m), sun: () => modes.state(), throwLight: (x, z) => modes.throwAt(x, z),
@@ -146,7 +150,7 @@ async function start() {
   desktop = setupDesktop({ dom: renderer.domElement, player, modes, audio, ui });
   // restart: everything back to the start of the walk, same mode and character, no reload
   desktop.onRestart = () => {
-    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); player.reset(0, 30);
+    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); player.reset(...layout.start);
     flareT = -1; endT = -1; runT = 0; glowUniforms.uBoostRing.value = 1; points.flare = 1;
     bus.emit('restart', {});
   };

@@ -1,6 +1,6 @@
 // Fireflies (GPU-animated blinking points), drifting mist sprites, pooled spark bursts and footstep dust.
 import * as THREE from 'three';
-import { heightAt, pathCurve, streamZ } from './terrain.js';
+import { heightAt, pathCurve, streamAt, crossing } from './terrain.js';
 import { CLEARING } from './world.js';
 import { FOG, lightTime } from './lighting.js';
 import { rng, mistTexture, radialTexture } from './util.js';
@@ -12,7 +12,7 @@ export function buildFireflies(count = 150) {
   const tints = ['#fff4a0', '#b8ff9a', '#9af0ff'].map((c) => new THREE.Color(c));
   for (let i = 0; i < count; i++) {
     let x, z; const k = R();
-    if (k < 0.27) { x = (R() - 0.5) * 26; z = streamZ(x) + (R() - 0.5) * 7; }                       // stream
+    if (k < 0.27) { const p = streamAt(crossing.s + (R() - 0.5) * 26), o = (R() - 0.5) * 7; x = p.x - p.tz * o; z = p.z + p.tx * o; }   // stream
     else if (k < 0.5) { const r = 2 + R() * 9, t = R() * 6.28; x = CLEARING.x + Math.cos(t) * r; z = CLEARING.y + 3 + Math.sin(t) * r * 0.8; }  // clearing
     else { const p = pathCurve.getPointAt(R()); x = p.x + (R() - 0.5) * 14; z = p.z + (R() - 0.5) * 8; }  // along the path
     pos.set([x, heightAt(x, z) + 0.5 + R() * 2.5, z], i * 3);

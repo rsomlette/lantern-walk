@@ -1,10 +1,10 @@
 // Forest placement: trees, undergrowth, rocks, logs, mushrooms (plain + glowing), lanterns, stepping stones, orb spots, colliders.
 import * as THREE from 'three';
 import { instanced, matrixFrom, addSway, parts } from './assets.js';
-import { heightAt, pathDist, distToStream, pathCurve, streamZ, WATER_Y, HALF } from './terrain.js';
+import { heightAt, pathDist, distToStream, pathCurve, streamAt, crossing, WATER_Y, HALF, layout } from './terrain.js';
 import { rng } from './util.js';
 
-export const CLEARING = new THREE.Vector2(0, -33.5);
+export const CLEARING = new THREE.Vector2();   // set from the map in buildWorld
 export const GLOW_CYAN = new THREE.Color('#7ff3ff'), GLOW_MAGENTA = new THREE.Color('#ff7ae6');
 export const glowUniforms = { uTime: { value: 0 }, uBoostRing: { value: 1 }, uDim: { value: 1 }, uPlayer: { value: new THREE.Vector3(0, -99, 0) } };
 
@@ -32,7 +32,8 @@ function glowMaterial(base, color, intensity, ring) {
 }
 
 export function buildWorld() {
-  const R = rng(7), group = new THREE.Group(); group.name = 'forest';
+  const S = layout.spots, D = layout.decor; CLEARING.set(...layout.clearing);
+  const R = rng(D.seed), group = new THREE.Group(); group.name = 'forest';
   const colliders = [], darkSpots = [], taken = [], solids = [];   // solids: flat tops you can stand on (rocks)
   const free = (x, z, r) => taken.every(([a, b, c]) => (a - x) ** 2 + (b - z) ** 2 > (r + c) ** 2);
   const reserve = (x, z, r) => taken.push([x, z, r]);
@@ -40,15 +41,15 @@ export function buildWorld() {
   const pick = (a) => a[Math.floor(R() * a.length)];
 
   // ---- reserved spots: start, clearing, lanterns, orbs ----
-  reserve(0, 30, 4); reserve(CLEARING.x, CLEARING.y, 9.5);
-  const lanternSpots = [[0.1, 2.2], [0.27, -2.2], [0.47, 2.3], [0.63, -2.2], [0.8, 2.2]].map(([u, s]) => pathAt(u, s));
-  lanternSpots.push(new THREE.Vector2(3.2, -28.6));
+  reserve(layout.start[0], layout.start[1], 4); reserve(CLEARING.x, CLEARING.y, 9.5);
+  const lanternSpots = S.lanterns.map(([u, s]) => pathAt(u, s));
+  lanternSpots.push(new THREE.Vector2(CLEARING.x + S.clearingLantern[0], CLEARING.y + S.clearingLantern[1]));
   lanternSpots.forEach((v) => reserve(v.x, v.y, 1.6));
-  let crossU = 0, best = 1e9; for (let u = 0.3; u < 0.7; u += 0.002) { const p = pathAt(u); const d = distToStream(p.x, p.y); if (d < best) { best = d; crossU = u; } }
+  const crossU = crossing.u;
   const cross = pathAt(crossU), tang = pathCurve.getTangentAt(crossU);
-  const orbSpots = [0.06, 0.18, 0.31, 0.6, 0.73, 0.86].map((u) => pathAt(u));
-  orbSpots.push(new THREE.Vector2(cross.x + 6, streamZ(cross.x + 6) + 2.9), new THREE.Vector2(cross.x - 6.5, streamZ(cross.x - 6.5) - 2.9));
-  orbSpots.push(new THREE.Vector2(-4.6, -30.5), new THREE.Vector2(4.4, -32.2));
+  const orbSpots = S.orbs.map((u) => pathAt(u));
+  for (const [a, off] of S.bankOrbs) { const p = streamAt(crossing.s + a); orbSpots.push(new THREE.Vector2(p.x - p.tz * off, p.z + p.tx * off)); }   // up/down the stream, off the water
+  for (const [dx, dz] of S.clearingOrbs) orbSpots.push(new THREE.Vector2(CLEARING.x + dx, CLEARING.y + dz));
   orbSpots.forEach((v) => reserve(v.x, v.y, 2.2));
 
   // ---- stepping stones across the stream, along the path direction ----
@@ -70,7 +71,7 @@ export function buildWorld() {
   const LEAF = { 1: [2.4, 6.3], 2: [4.5, 5.0], 3: [1.9, 5.7], 4: [2.1, 5.4], 5: [5.1, 4.7] }, canopies = [];
   const giant = (k, x, z, s) => { addTree(`TwistedTree_${k}`, x, z, s, 1.3 * s); canopies.push({ x, z, r: LEAF[k][1] * s, y0: heightAt(x, z) + LEAF[k][0] * s }); };
   giant(5, CLEARING.x, CLEARING.y, 0.9);
-  for (const [x, z, k] of [[-31, 18, 1], [30, 4, 2], [-29, -16, 4], [27, -24, 5], [26, 28, 1], [-33, 33, 2]]) giant(k, x, z, 0.9 + R() * 0.25);
+  for (const [x, z, k] of S.giants) giant(k, x, z, 0.9 + R() * 0.25);
   const kinds = ['CommonTree_1', 'CommonTree_2', 'CommonTree_3', 'CommonTree_4', 'CommonTree_5', 'Pine_1', 'Pine_2', 'Pine_3', 'Pine_4', 'Pine_5'];
   let dead = 0;
   for (let n = 0; n < 9000 && trees.length < 175; n++) {
@@ -109,7 +110,7 @@ export function buildWorld() {
   const flags = []; for (let u = 0.0; u < 1.0; u += 0.035) { if (Math.abs(u - crossU) < 0.06 || R() < 0.35) continue; const p = pathAt(u, (R() - 0.5) * 1.2); flags.push(P(pick(['RockPath_Round_Small_1', 'RockPath_Round_Small_2', 'RockPath_Square_Small_1', 'RockPath_Round_Thin']), p.x, p.y, 0.8, { dy: -0.04 })); }
   group.add(instanced(flags));
   const rocks = scatter(36, ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'], 0.35, 1.1, (x, z) => pathDist(x, z) > 3 && free(x, z, 1.2), { dy: -0.1 });
-  rocks.push(P('Rock_Medium_2', CLEARING.x - 3, CLEARING.y + 5.5, 0.55, { dy: -0.1 }));
+  rocks.push(P('Rock_Medium_2', CLEARING.x + S.clearingRock[0], CLEARING.y + S.clearingRock[1], 0.55, { dy: -0.1 }));
   // every rock is solid, sized from its model: the circle hugs the rock's footprint, and its top is ground you can
   // jump onto (anything up to ~1 m; taller rocks act as walls)
   const rockSize = {};
@@ -129,7 +130,7 @@ export function buildWorld() {
   const bark = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/nature/Bark_NormalTree.webp`); bark.colorSpace = THREE.SRGBColorSpace; bark.wrapS = bark.wrapT = THREE.RepeatWrapping; bark.repeat.set(2, 2);
   const logMats = [new THREE.MeshStandardMaterial({ map: bark, color: '#9a8a7a', roughness: 0.95 }), new THREE.MeshStandardMaterial({ color: '#b8935f', roughness: 0.9 }), new THREE.MeshStandardMaterial({ color: '#b8935f', roughness: 0.9 })];
   const fungus = [], logs = [];
-  for (const [u, side, len, rad] of [[0.14, -5, 4.5, 0.42], [0.36, 5.5, 3.6, 0.36], [0.52, -6, 5, 0.48], [0.69, 5, 4, 0.4], [0.9, -5.5, 3.4, 0.34], [0.22, 7.5, 4.2, 0.45], [0.78, -7, 3.8, 0.38]]) {
+  for (const [u, side, len, rad] of S.logs) {
     const c = pathAt(u, side), rot = R() * Math.PI, log = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 1.08, len, 14, 1), logMats);
     log.rotation.set(0, rot, Math.PI / 2, 'YXZ'); log.position.set(c.x, heightAt(c.x, c.y) + rad * 0.8, c.y); log.castShadow = log.receiveShadow = true; group.add(log);
     const ax = Math.cos(rot), az = -Math.sin(rot);
@@ -144,8 +145,7 @@ export function buildWorld() {
   // ---- mushrooms: plain scatter + glowing groups (+ the clearing ring) ----
   group.add(instanced(scatter(26, ['Mushroom_Common'], 0.8, 1.5, (x, z) => pathDist(x, z) > 2 && dry(x, z)), { castShadow: true }));
   const glowGroups = [], glow = { cyan: [], magenta: [], ringC: [], ringM: [] };
-  const groupSpots = [[0.04, 2.6], [0.15, -2.8], [0.24, 3.0], [0.35, -2.7], [0.42, 3.2], [0.56, -2.9], [0.67, 3.1], [0.75, -3.0], [0.84, 2.8], [0.93, -2.6]];
-  groupSpots.forEach(([u, s], gi) => {
+  S.glow.forEach(([u, s], gi) => {
     const c = pathAt(u, s), cyan = gi % 2 === 0, n = 4 + Math.floor(R() * 3);
     for (let k = 0; k < n; k++) { const a = R() * 6.28, r = 0.2 + R() * 1.0, x = c.x + Math.cos(a) * r, z = c.y + Math.sin(a) * r;
       (cyan ? glow.cyan : glow.magenta).push(P('Mushroom_Common', x, z, 1.4 + R() * 1.4, { tx: (R() - 0.5) * 0.25, tz: (R() - 0.5) * 0.25 })); }
@@ -185,7 +185,7 @@ export function buildWorld() {
 
   // a second, denser layer of grass from its own random stream (so it doesn't reshuffle the rest of the forest);
   // thick along the path edges and in the clearing, thinning out into the trees. Phones get fewer blades.
-  const G = rng(31), dense = matchMedia('(pointer: coarse)').matches ? 1800 : 5200;
+  const G = rng(D.grass), dense = matchMedia('(pointer: coarse)').matches ? 1800 : 5200;
   for (let n = 0; n < dense * 30 && grass.length < 650 + dense; n++) {
     const x = (G() * 2 - 1) * (HALF - 1), z = (G() * 2 - 1) * (HALF - 1), d = pathDist(x, z), r = G(), s = 0.3 + G() * 0.4;
     if (d < 1.7 || !dry(x, z) || r > (d < 5 ? 1 : d < 10 ? 0.55 : 0.22) || blocked(x, z, 0.35) || glowGroups.some((g) => (g.x - x) ** 2 + (g.z - z) ** 2 < g.r * g.r)) continue;

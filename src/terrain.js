@@ -4,11 +4,41 @@ import { fbm, smooth, rippleNormalTexture } from './util.js';
 
 export const SIZE = 80, HALF = SIZE / 2;
 export const WATER_Y = -0.38;
-const PATH_PTS = [[0, 32], [0, 30], [7, 22], [-6, 14], [4, 5], [-2, -3], [-10, -11], [2, -19], [-3, -24], [0, -28], [0, -30]];
-export const pathCurve = new THREE.CatmullRomCurve3(PATH_PTS.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
-const SEG = pathCurve.getSpacedPoints(300).map((v) => [v.x, v.z]);
+// The map (see map/classic.js) is set once with initTerrain(layout) before anything is built; nothing runs at import.
+export let layout = null, pathCurve = null, HEIGHT_GRID = null;
+export let crossing = null;   // where the path crosses the stream: {u, x, z, s}
+let SEG = [], NOISE = [0, 0];
 
-export const streamZ = (x) => 1.2 * Math.sin(x * 0.11) + 0.45 * Math.sin(x * 0.31 + 1.3);
+// ---- the stream: a centre polyline from edge to edge, resampled every ~0.5 m (SP points, SL arc length at each) ----
+let SP = [], SL = [];
+function setStream(st) {
+  let pts = st.points;
+  if (!pts) { pts = []; for (let x = -50; x <= 50.001; x += 0.5) pts.push([x, st.sines.reduce((s, [a, f, p]) => s + a * Math.sin(x * f + p), 0)]); }
+  SP = [pts[0]]; SL = [0];
+  for (let i = 1; i < pts.length; i++) {   // resample long segments so lookups and the water ribbon stay smooth
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+    for (let k = 1; k <= n; k++) { const p = [ax + (bx - ax) * k / n, az + (bz - az) * k / n], q = SP[SP.length - 1]; SL.push(SL[SL.length - 1] + Math.hypot(p[0] - q[0], p[1] - q[1])); SP.push(p); }
+  }
+}
+export const streamLength = () => SL[SL.length - 1];
+/** point on the stream at arc length s (clamped), with the unit tangent (tx, tz); the left bank is at (−tz, tx) */
+export function streamAt(s) {
+  s = Math.max(0, Math.min(SL[SL.length - 1], s));
+  let lo = 0, hi = SL.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (SL[m] <= s) lo = m; else hi = m; }
+  const [ax, az] = SP[lo], [bx, bz] = SP[hi], len = SL[hi] - SL[lo] || 1, k = (s - SL[lo]) / len;
+  return { x: ax + (bx - ax) * k, z: az + (bz - az) * k, tx: (bx - ax) / len, tz: (bz - az) / len, s };
+}
+/** nearest point on the stream line: {x, z, dist, s, tx, tz} (exact; a few hundred segments) */
+export function nearestStream(x, z) {
+  let best = 1e18, bi = 0, bt = 0;
+  for (let i = 0; i < SP.length - 1; i++) {
+    const [ax, az] = SP[i], [bx, bz] = SP[i + 1], vx = bx - ax, vz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
+    const dx = x - ax - vx * t, dz = z - az - vz * t, d = dx * dx + dz * dz; if (d < best) { best = d; bi = i; bt = t; }
+  }
+  const p = streamAt(SL[bi] + (SL[bi + 1] - SL[bi]) * bt);
+  return { ...p, dist: Math.sqrt(best) };
+}
 
 export function distToPath(x, z) {
   let best = 1e9;
@@ -19,22 +49,33 @@ export function distToPath(x, z) {
   }
   return Math.sqrt(best);
 }
-export const distToStream = (x, z) => Math.abs(z - streamZ(x));
 
 // ---- height grid (bilinear lookups at runtime) ----
 const N = 241, CELL = SIZE / (N - 1);
-const H = new Float32Array(N * N), PD = new Float32Array(N * N);
-function rawHeight(x, z, dPath) {
-  const base = fbm(x * 0.045, z * 0.045) * 0.8 + fbm(x * 0.15 + 9, z * 0.15) * 0.12;
+let H = new Float32Array(N * N), PD = new Float32Array(N * N), SD = new Float32Array(N * N);
+function rawHeight(x, z, dPath, ds) {
+  const [ox, oz] = NOISE;
+  const base = fbm(x * 0.045 + ox, z * 0.045 + oz) * 0.8 + fbm(x * 0.15 + 9 + ox, z * 0.15 + oz) * 0.12;
   let h = base * 0.25 + (base - base * 0.25) * smooth(1.7, 4.8, dPath);   // flatten along the path
   const edge = Math.max(Math.abs(x), Math.abs(z)); h += smooth(28, 40, edge) * 1.4;  // world rises at the rim
-  const ds = distToStream(x, z);
   h = h + (-0.72 - h) * (1 - smooth(1.4, 3.3, ds));                         // sunken stream bed
   return h;
 }
-for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-  const x = -HALF + i * CELL, z = -HALF + j * CELL, d = distToPath(x, z);
-  PD[j * N + i] = d; H[j * N + i] = rawHeight(x, z, d);
+export function initTerrain(L) {
+  layout = L; NOISE = L.terrain?.noise || [0, 0];
+  pathCurve = new THREE.CatmullRomCurve3(L.path.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+  SEG = pathCurve.getSpacedPoints(300).map((v) => [v.x, v.z]);
+  setStream(L.stream);
+  H = new Float32Array(N * N); PD = new Float32Array(N * N); SD = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -HALF + i * CELL, z = -HALF + j * CELL; PD[j * N + i] = distToPath(x, z); SD[j * N + i] = nearestStream(x, z).dist;
+  }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i; H[k] = rawHeight(-HALF + i * CELL, -HALF + j * CELL, PD[k], SD[k]); }
+  HEIGHT_GRID = { data: H, n: N, cell: CELL };
+  // the crossing: the point of the path closest to the water (generated maps cross exactly once)
+  const [u0, u1] = L.crossRange || [0.05, 0.95]; let cu = u0, cd = 1e9;
+  for (let u = u0; u < u1; u += 0.002) { const p = pathCurve.getPointAt(u), d = distToStream(p.x, p.z); if (d < cd) { cd = d; cu = u; } }
+  const cp = pathCurve.getPointAt(cu); crossing = { u: cu, x: cp.x, z: cp.z, s: nearestStream(cp.x, cp.z).s };
 }
 function bilinear(A, x, z) {
   const fx = Math.min(N - 1.001, Math.max(0, (x + HALF) / CELL)), fz = Math.min(N - 1.001, Math.max(0, (z + HALF) / CELL));
@@ -42,8 +83,8 @@ function bilinear(A, x, z) {
   return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + N] * (1 - u) + A[k + N + 1] * u) * v;
 }
 export const heightAt = (x, z) => bilinear(H, x, z);
-export const HEIGHT_GRID = { data: H, n: N, cell: CELL };
 export const pathDist = (x, z) => bilinear(PD, x, z);
+export const distToStream = (x, z) => bilinear(SD, x, z);   // distance to the stream's centre line
 
 // ---- terrain mesh with painted moss / path ----
 export function buildTerrain(darkSpots) {
@@ -76,13 +117,13 @@ export function buildTerrain(darkSpots) {
   return hole;
 }
 
-// ---- the stream: a water ribbon following streamZ ----
+// ---- the stream: a water ribbon following the stream line ----
 export function buildWater(envMap) {
-  const segs = 160, w = 4.6, pos = [], uv = [], idx = [];
-  for (let i = 0; i <= segs; i++) {
-    const x = -HALF - 2 + (SIZE + 4) * i / segs, zc = streamZ(x);
-    for (const s of [-1, 1]) { pos.push(x, WATER_Y, zc + s * w / 2); uv.push(x / 5, s > 0 ? 1 : 0); }
-    if (i < segs) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const w = 4.6, pos = [], uv = [], idx = [];
+  for (let i = 0; i < SP.length; i++) {   // a ribbon along the stream line, w wide
+    const [x, z] = SP[i], [ax, az] = SP[Math.max(0, i - 1)], [bx, bz] = SP[Math.min(SP.length - 1, i + 1)], l = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / l, nz = (bx - ax) / l;
+    for (const s of [-1, 1]) { pos.push(x + nx * s * w / 2, WATER_Y, z + nz * s * w / 2); uv.push(SL[i] / 5, s > 0 ? 1 : 0); }
+    if (i < SP.length - 1) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();

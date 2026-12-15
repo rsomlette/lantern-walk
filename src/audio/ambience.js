@@ -11,8 +11,8 @@
 const LA = 0.3;            // scheduling look-ahead (s)
 const CTL = 0.1;           // control-rate step (s)
 const MAX_VOICES = 8;      // short event voices (animals) alive at once
-const streamZ = (x) => 1.2 * Math.sin(x * 0.11) + 0.45 * Math.sin(x * 0.31 + 1.3);
-const CLEARING = { x: 0, z: -33.5 };
+let CLEARING = { x: 0, z: -33.5 };   // replaced by the map's clearing (the 'world' event)
+const classicStreamZ = (x) => 1.2 * Math.sin(x * 0.11) + 0.45 * Math.sin(x * 0.31 + 1.3);   // only for demo() renders
 
 // levels (linear gains into the ambience bus, which is 0.7; `bed` and the insect voice amps are scaled by `insects`)
 const LV = { wind: 0.3, air: 0.25, drone: 0.12, hollow: 0.05, leaf: 0.22, insects: 10, bed: 0.008, stream: 0.5, bubble: 0.04,
@@ -263,6 +263,7 @@ export function install(audio) {
     dark = d;
   };
   audio.on('mode', (e) => e && setMode(e.mode));
+  audio.on('world', (w) => { if (w?.clearing) CLEARING = w.clearing; });
   audio.on('finale', () => {
     const T = ctx.currentTime; finaleT = T;
     insects.forEach((v, i) => {   // a wave of voices waking up across ~2 s
@@ -310,9 +311,10 @@ export function install(audio) {
 
     // stream: two gurgle sources on the stream line around the nearest point, distance-shaped on top of the panner
     const near = 1 / (1 + Math.pow(Math.max(0, S.dist - 3) / 6, 2)), sy = (P.y || 0) - 0.4;
+    const tx = S.tx ?? 1, tz = S.tz ?? 0;   // along the water
     sch.forEach((c, i) => {
-      const x = S.x + (i ? 4 : -4);
-      pos(c.pn, x, sy, streamZ(x), T, 0.15);
+      const k = i ? 4 : -4;
+      pos(c.pn, S.x + tx * k, sy, S.z + tz * k, T, 0.15);
       to(c.mix.gain, LV.stream * near * (0.8 + 0.2 * wander(T * 0.4, 20 + i)), T, 0.3);          // slow surges only
       to(c.bub.gain, 0.85 + 0.25 * wander(T * 0.9, 40 + i), T, 0.3);
       to(c.hissG.gain, 0.05 * (0.7 + 0.3 * wander(T * 0.25, 50 + i)), T, 0.4);
@@ -333,7 +335,7 @@ export function install(audio) {
     if (nextFrog < A) {
       if (S.dist < 25 && voices < MAX_VOICES - 1) {
         for (const fr of frogs) if (!fr.set || Math.hypot(fr.x - S.x, fr.z - S.z) > 16) {
-          fr.set = true; fr.x = S.x + rr(-7, 7); fr.z = streamZ(fr.x) + (R() < 0.5 ? -1 : 1) * rr(0.8, 2); fr.pitch = rr(0.92, 1.08); fr.amp = rr(0.7, 1); }
+          fr.set = true; const a = rr(-7, 7), o = (R() < 0.5 ? -1 : 1) * rr(0.8, 2), tx = S.tx ?? 1, tz = S.tz ?? 0; fr.x = S.x + tx * a - tz * o; fr.z = S.z + tz * a + tx * o; fr.pitch = rr(0.92, 1.08); fr.amp = rr(0.7, 1); }
         const a = R() < 0.6 ? 0 : 1, Tf = Math.max(nextFrog, T + 0.02);
         frog(frogs[a], Tf); if (R() < 0.4) frog(frogs[1 - a], Tf + rr(0.7, 1.4));   // the other one answers
       }
@@ -435,11 +437,11 @@ export function demo() {
       const [x, z] = at(t), [x0, z0] = at(Math.max(0, t - 0.25)), speed = Math.hypot(x - x0, z - z0) / 0.25;
       if (speed > 0.3) { const l = Math.hypot(x - x0, z - z0), nd = [(x - x0) / l, (z - z0) / l]; dir = [dir[0] + (nd[0] - dir[0]) * 0.1, dir[1] + (nd[1] - dir[1]) * 0.1];
         const m = Math.hypot(...dir); dir = [dir[0] / m, dir[1] / m]; }
-      let bx = x, bd = 1e9; for (let sx = x - 12; sx <= x + 12; sx += 0.5) { const d = Math.hypot(sx - x, streamZ(sx) - z); if (d < bd) { bd = d; bx = sx; } }
+      let bx = x, bd = 1e9; for (let sx = x - 12; sx <= x + 12; sx += 0.5) { const d = Math.hypot(sx - x, classicStreamZ(sx) - z); if (d < bd) { bd = d; bx = sx; } }
       const fl = Math.hypot(dir[0], 0.45, dir[1]);
       return { t, dt: 0.05, mode: t < 28 ? 'dusk' : 'dark', collected: t < 45 ? 9 : 10,
         player: { x, y: 0, z, speed, grounded: true }, cam: { x: x - dir[0] * 5, y: 3, z: z - dir[1] * 5 },
-        camFwd: [dir[0] / fl, -0.45 / fl, dir[1] / fl], stream: { x: bx, z: streamZ(bx), dist: bd } };
+        camFwd: [dir[0] / fl, -0.45 / fl, dir[1] / fl], stream: { x: bx, z: classicStreamZ(bx), dist: bd } };
     },
   };
 }

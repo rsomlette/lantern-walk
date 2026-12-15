@@ -1,7 +1,7 @@
 // Dusk lighting: gradient sky + stars, moonlight with a player-following shadow, hemisphere fill, fog,
 // lanterns, the ≤12 point-light budget, and ground light pools draped over the terrain.
 import * as THREE from 'three';
-import { heightAt, HEIGHT_GRID, HALF } from './terrain.js';
+import { heightAt, HEIGHT_GRID, HALF, layout } from './terrain.js';
 import { radialTexture, rng } from './util.js';
 
 export const FOG = new THREE.FogExp2('#2a2448', 0.028);
@@ -105,7 +105,7 @@ export function buildPointLights(scene, lanterns, glowGroups) {
     const l = new THREE.PointLight(g.color, 5, 7, 2); l.position.set(g.x, heightAt(g.x, g.z) + 0.9, g.z); scene.add(l); lights.push({ l, base: 5, group: g, gain: 1 });
   }
   const ring = glowGroups.find((g) => g.ring);
-  const lc = new THREE.PointLight('#c79bff', 5, 9, 2); lc.position.set(0, heightAt(0, -33.5) + 1.6, -29.8); scene.add(lc); lights.push({ l: lc, base: 5, group: ring, clearing: true, gain: 1 });
+  const lc = new THREE.PointLight('#c79bff', 5, 9, 2); const [cx, cz] = layout.clearing; lc.position.set(cx, heightAt(cx, cz) + 1.6, cz + 3.7); scene.add(lc); lights.push({ l: lc, base: 5, group: ring, clearing: true, gain: 1 });
   return {
     lights, flare: 1,
     update(t) {

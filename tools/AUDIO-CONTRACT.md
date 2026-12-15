@@ -2,7 +2,8 @@
 
 The game is a small three.js forest walk. A little mage walks from the
 spawn point at (0, 30) along a winding path south to a clearing at (0, −33.5), collecting 10 golden orbs. A stream crosses the
-whole 80 m map near z ≈ 0 (its centre line is `z = 1.2·sin(0.11x) + 0.45·sin(0.31x + 1.3)`); the path crosses it on stepping stones.
+whole 80 m map; the path crosses it on stepping stones. That is the classic map (stream near z ≈ 0); generated maps put the
+start, clearing, path and stream anywhere, so modules take positions from the `world` and `tick` events, never from constants.
 Two modes, chosen on a title screen:
 - **Dusk**: twilight, glowing mushrooms, warm lanterns, fireflies. Calm, cozy, magical.
 - **Pitch Black**: no moon; the mage's staff is the only light; she throws "little suns" (3 charges, recharge 5 s each) that
@@ -46,7 +47,8 @@ World units are metres; y is up; the camera is usually 4–7 m from the mage.
 ## Events (exact payloads)
 | event | when | data |
 |---|---|---|
-| `tick` | every frame in game (~60 Hz); every 0.05 s in renders | `{ t, dt, mode: 'dusk'|'dark', collected, player: {x, y, z, speed, grounded}, cam: {x, y, z}, stream: {x, z, dist} }`. `stream` = nearest point of the stream centre line to the player, `dist` in m |
+| `tick` | every frame in game (~60 Hz); every 0.05 s in renders | `{ t, dt, mode: 'dusk'|'dark', collected, player: {x, y, z, speed, grounded}, cam: {x, y, z}, stream: {x, z, dist, tx, tz} }`. `stream` = nearest point of the stream centre line to the player, `dist` in m, `(tx, tz)` = unit direction of the water there (the stream can run any way on generated maps) |
+| `world` | once, after the map is built (and again when a new map loads) | `{ clearing: {x, z}, start: {x, z} }`. Audio modules must take positions from here, never hard-code the map |
 | `mode` | when a mode is chosen | `{ mode: 'dusk' | 'dark' }` |
 | `step` | each footfall (walk ≈ 3/s, run ≈ 3.8/s) | `{ run, speed, surface: 'ground' | 'stone', x, y, z }` |
 | `jump` | take-off | `{ x, y, z }` |
