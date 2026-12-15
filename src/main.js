@@ -47,6 +47,23 @@ renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.SR
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.prepend(renderer.domElement);
 
+// ---- the GPU context: give it back before leaving (Safari on phones/tablets can run out when a reload starts before
+// the old page's GPU memory is freed, and then kills the new page's context), and say so plainly if it is ever lost ----
+let leaving = false;
+export function releaseGPU() { if (leaving) return; leaving = true; try { renderer.dispose(); renderer.forceContextLoss(); } catch (e) { /* already gone */ } }
+addEventListener('pagehide', releaseGPU);
+window.__releaseGPU = releaseGPU;
+function gpuTrouble(text) {
+  const box = document.getElementById('gpu-lost') || Object.assign(document.createElement('div'), { id: 'gpu-lost' });
+  box.innerHTML = `<div>${text}</div><button>Reload</button>`; box.querySelector('button').onclick = () => location.reload();
+  document.body.append(box);
+}
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); if (leaving) return;
+  gpuTrouble('The browser reset the graphics (it can happen when a phone or tablet runs low on memory).');
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => { if (!leaving) location.reload(); });
+
 const scene = new THREE.Scene(); scene.fog = FOG;
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 900);
 
@@ -174,10 +191,16 @@ async function start() {
   ui.progress(0.96, 'waking the fireflies'); await frame();
   await renderer.compileAsync(scene, camera).catch(() => {});   // compile shaders now, not as a freeze on the first frame
   await frame(); await frame();                                  // the first real frames (post-processing compiles here)
-  ui.ready();
+  ui.ready(); sessionStorage.removeItem('lw-retried');
   // ?mode=dawn|day|dusk|dark (or night) skips the title menu (used by the automated tests)
   const q = new URLSearchParams(location.search).get('mode') || new URLSearchParams(location.search).get('time');
   if (['dawn', 'day', 'dusk', 'dark', 'night'].includes(q)) { modes.setMode(q); desktop.start(); score.reset(); }
   else { player.locked = true; ui.chooseMode().then((m) => { modes.setMode(m); player.locked = false; desktop.start(); score.reset(); }); }
 }
-start().catch((e) => { console.error(e); document.getElementById('loading').textContent = 'failed to load: ' + e.message; });
+start().catch((e) => {
+  console.error(e);
+  const lost = renderer.getContext()?.isContextLost?.() || /WebGLShader|WebGLProgram|context/i.test(e.message);
+  if (lost && !sessionStorage.getItem('lw-retried')) { sessionStorage.setItem('lw-retried', '1'); releaseGPU(); setTimeout(() => location.reload(), 800); return; }   // one quiet retry
+  document.getElementById('loading').textContent = lost ? '' : 'failed to load: ' + e.message;
+  if (lost) gpuTrouble('The browser could not start the 3D graphics. Closing other tabs usually helps.');
+});

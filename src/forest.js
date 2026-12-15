@@ -19,6 +19,7 @@ export function setupForestUI({ layout, seed, hero, weather }) {
   const go = (s) => {
     const q = new URLSearchParams(location.search); q.set('seed', s); q.delete('mode');   // back to the title menu: the click there also starts the sound
     const h = hero(); if (h) q.set('hero', h.toLowerCase());
+    window.__releaseGPU?.();   // free the GPU before the next forest loads (Safari)
     location.href = `${location.pathname}?${q}`;
   };
   for (const b of document.querySelectorAll('.newforest')) b.onclick = () => go(randomSeed());
