@@ -1,6 +1,6 @@
 // Dusk Forest — entry: renderer, loading, world assembly, main loop, debug hook (window.__game).
 import * as THREE from 'three';
-import { loadModels, loadMage, wind } from './assets.js';
+import { loadModels, loadMage, downloadProgress, wind } from './assets.js';
 import { buildTerrain, buildWater, pathCurve } from './terrain.js';
 import { buildWorld, glowUniforms } from './world.js';
 import { FOG, buildSky, skyEnvMap, buildLights, buildLanterns, buildPointLights, buildPools, lightTime } from './lighting.js';
@@ -42,8 +42,13 @@ const scene = new THREE.Scene(); scene.fog = FOG;
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 900);
 
 async function start() {
-  const [, mageGltf] = await Promise.all([loadModels(MODELS, (p) => ui.progress(p * 0.95)), loadMage()]);
+  // loading bar: downloads fill 0–85 %, then each build step gets its share and lets the screen redraw before it runs
+  const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  let downloading = true; const watch = () => { if (!downloading) return; ui.progress(0.85 * downloadProgress()); requestAnimationFrame(watch); }; watch();
+  const [, mageGltf] = await Promise.all([loadModels(MODELS), loadMage()]);
+  downloading = false; ui.progress(0.86, 'growing the forest'); await frame();
   const world = buildWorld();
+  ui.progress(0.91, 'lighting the lanterns'); await frame();
   scene.add(buildTerrain(world.darkSpots), world.group);
   const sky = buildSky(); scene.add(sky);
   scene.add(buildWater(skyEnvMap(renderer)));
@@ -127,7 +132,10 @@ async function start() {
   };
   setupTouch({ player, modes });
   desktop = setupDesktop({ dom: renderer.domElement, player, modes, audio, ui });
-  ui.progress(1); ui.ready();
+  ui.progress(0.96, 'waking the fireflies'); await frame();
+  await renderer.compileAsync(scene, camera).catch(() => {});   // compile shaders now, not as a freeze on the first frame
+  await frame(); await frame();                                  // the first real frames (post-processing compiles here)
+  ui.ready();
   // ?mode=dusk|dark skips the title menu (used by the automated tests)
   const q = new URLSearchParams(location.search).get('mode');
   if (q === 'dusk' || q === 'dark') { modes.setMode(q); desktop.start(); }

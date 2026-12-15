@@ -7,9 +7,20 @@ export function createUI() {
   const $ = (id) => document.getElementById(id);
   const count = $('count'), counter = $('counter'), hint = $('hint'), msg = $('msg'), charges = $('charges'), toast = $('toast'), menu = $('menu');
   const dots = [...charges.children]; let hintTimer = 0, toastTimer = 0;
+  const load = { target: 0, shown: 0, done: false }, bar = $('load-bar'), pct = $('load-pct');
+  let lastT = performance.now();
+  const ease = (now) => {
+    const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+    load.shown += (load.target - load.shown) * Math.min(1, dt * (load.done ? 9 : 4));
+    bar.style.transform = `scaleX(${load.shown.toFixed(4)})`; pct.textContent = `${Math.floor(load.shown * 100 + 0.5)}%`;
+    if (load.done && load.shown > 0.995) { const l = $('loading'); pct.textContent = '100%'; l.style.opacity = '0'; setTimeout(() => l.remove(), 1100); return; }
+    requestAnimationFrame(ease);
+  };
+  requestAnimationFrame(ease);
   return {
-    ready() { const l = $('loading'); l.style.opacity = '0'; setTimeout(() => l.remove(), 1100); },
-    progress(p) { $('loading').textContent = `entering the forest… ${Math.round(p * 100)}%`; },
+    // loading screen: progress(target, label) sets where the bar is heading; it eases there every frame, so it never jumps
+    progress(p, label) { load.target = Math.max(load.target, p); if (label) $('load-label').textContent = label; },
+    ready() { load.target = 1; load.done = true; },
     setCount(n, total = 10) { count.textContent = `${n} / ${total}`; counter.classList.remove('pop'); void counter.offsetWidth; counter.classList.add('pop'); setTimeout(() => counter.classList.remove('pop'), 260); },
     finale() { msg.classList.add('show'); },
     setMode(m) { hint.textContent = (document.body.classList.contains('touch') ? TOUCH_HINTS : lockMode ? HINTS : DRAG_HINTS)[m]; hint.style.opacity = '0.9'; clearTimeout(hintTimer); hintTimer = setTimeout(() => { hint.style.opacity = '0'; }, m === 'dark' ? 9000 : 6000);
