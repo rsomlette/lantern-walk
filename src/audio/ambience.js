@@ -15,7 +15,7 @@ const streamZ = (x) => 1.2 * Math.sin(x * 0.11) + 0.45 * Math.sin(x * 0.31 + 1.3
 const CLEARING = { x: 0, z: -33.5 };
 
 // levels (linear gains into the ambience bus, which is 0.7; `bed` and the insect voice amps are scaled by `insects`)
-const LV = { wind: 0.3, air: 0.25, drone: 0.12, hollow: 0.05, leaf: 0.22, insects: 10, bed: 0.008, stream: 1.0, bubble: 0.04,
+const LV = { wind: 0.3, air: 0.25, drone: 0.12, hollow: 0.05, leaf: 0.22, insects: 10, bed: 0.008, stream: 0.5, bubble: 0.04,
   hum: 0.02, owl: 0.075, frog: 0.6, bird: 0.15, creak: 0.6 };
 
 function rng(seed) {   // mulberry32: reproducible renders
@@ -118,21 +118,44 @@ export function install(audio) {
   });
 
   // ================= the stream =================
-  // two babbling sources on the stream line (nearest point ± 4 m): band-passed noise whose centre frequencies wobble at
-  // 4–10 Hz with drifting rates (the gurgle) + amplitude flutter, a low rumble, and a pool of 4 "plip" bubbles.
-  const streamBus = gain(1, out); sendOf(streamBus, 0.07);
-  const rumble = filt('lowpass', 320, 0.7); loop(brown, rumble, 4.4);
+  // Water is bubbles, not swept noise: each tiny bubble rings as a short sine whose pitch rises as it reaches the surface
+  // (small bubbles: high and short, big ones: low and longer). A few hundred of them a second are rendered once into a
+  // seamless 8 s loop per source (cheap at run time), clustered so the flow surges a little. Under it a soft, slowly
+  // breathing hiss for the spray, and a faint low body. Two sources on the stream line (nearest point ± 4 m), played at
+  // slightly different rates so the loops never line up.
+  function babble(seed, sec = 8) {
+    const sr = ctx.sampleRate, n = Math.floor(sec * sr), d = new Float32Array(n), r = rng(seed);
+    let clusters = Math.floor(sec * 38);
+    while (clusters--) {
+      const c0 = r() * sec, k = 1 + Math.floor(Math.pow(r(), 1.8) * 7);
+      for (let j = 0; j < k; j++) {
+        const big = r() < 0.08, f0 = big ? 300 + r() * 350 : 750 + Math.pow(r(), 1.3) * 3300;
+        const tau = Math.min(0.035, Math.max(0.003, 9 / f0)) * (0.7 + 0.6 * r()), len = Math.floor(tau * 6 * sr);
+        const rise = 0.25 + r() * 0.9, amp = (big ? 1.0 : 0.55) * (0.25 + 0.75 * r()) * (j ? 0.75 : 1);
+        let i0 = Math.floor((c0 + j * (0.004 + r() * 0.03)) * sr), ph = r() * 6.283;
+        for (let t = 0; t < len; t++) {
+          const x = t / sr, f = f0 * (1 + rise * x / (tau * 6));
+          ph += 6.283 * f / sr;
+          d[(i0 + t) % n] += amp * Math.sin(ph) * (1 - Math.exp(-x / 0.0007)) * Math.exp(-x / tau);
+        }
+      }
+    }
+    let e = 0; for (let i = 0; i < n; i++) e += d[i] * d[i];
+    const rms = Math.sqrt(e / n), k = 3.5 * rms, g = 0.12 / rms;   // soft-limit: no single bubble more than ~11 dB above the flow
+    for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i] / k) * k * g;
+    const b = ctx.createBuffer(1, n, sr); b.copyToChannel(d, 0); return b;
+  }
+  const babbleBuf = babble(0x51ee);
+  const streamBus = gain(1, out); sendOf(streamBus, 0.09);
+  const rumble = filt('lowpass', 220, 0.7); loop(brown, rumble, 4.4);
   const sch = [0, 1].map((i) => {
-    const mix = gain(0), pn = audio.panner(0, -50, 0, streamBus, { ref: 3, max: 80, rolloff: 1 }); mix.connect(pn);
-    const src = ctx.createBufferSource(); src.buffer = white; src.loop = true; src.start(t0, 0.9 + i * 1.6);
-    const layers = [[460, 4, 6.3, 170, 3.1, 0.9], [1150, 5, 8.7, 380, 4.7, 0.6], [2300, 3, 10.3, 600, 6.1, 0.18]].map(([f, q, lr, depth, ar, lvl], k) => {
-      const lg = gain(lvl, mix), bp = filt('bandpass', f * (i ? 1.12 : 0.92), q, lg); src.connect(bp);
-      const lfo = osc('sine', lr * (i ? 1.17 : 1)); lfo.connect(gain(depth, bp.frequency)); lfo.start(t0);
-      const am = osc('sine', ar * (i ? 0.83 : 1)); am.connect(gain(lvl * 0.55, lg.gain)); am.start(t0);
-      return { bp, lfo, f: bp.frequency.value, lr: lfo.frequency.value, s: i * 3 + k };
-    });
-    rumble.connect(gain(0.12, mix));
-    return { mix, pn, layers };
+    const mix = gain(0), pn = audio.panner(0, -50, 0, streamBus, { ref: 3, max: 60, rolloff: 1.2 }); mix.connect(pn);
+    const bub = gain(1, mix), hp = filt('highpass', 240, 0.6, bub), soft = filt('lowpass', 5200, 0.5, hp);
+    loop(babbleBuf, soft, i * 3.7, i ? 1.06 : 0.95);   // one shared loop, different offset and speed per source
+    const hissG = gain(0.05, mix), hiss = filt('bandpass', 2600, 0.55, hissG);
+    const src = ctx.createBufferSource(); src.buffer = white; src.loop = true; src.connect(hiss); src.start(t0, 0.9 + i * 1.6);
+    rumble.connect(gain(0.01, mix));
+    return { mix, pn, bub, hissG, hiss, s: i };
   });
   const bubbles = [0, 1, 2, 3].map((i) => { const g = gain(0, sch[i % 2].mix), o = osc('sine', 800, g); o.start(t0); return { g, o, busy: 0 }; });
   let nextBubble = t0 + 0.5;
@@ -283,12 +306,14 @@ export function install(audio) {
     st.fin = fin;
 
     // stream: two gurgle sources on the stream line around the nearest point, distance-shaped on top of the panner
-    const near = 1 / (1 + Math.pow(Math.max(0, S.dist - 6) / 9, 2)), sy = (P.y || 0) - 0.4;
+    const near = 1 / (1 + Math.pow(Math.max(0, S.dist - 3) / 6, 2)), sy = (P.y || 0) - 0.4;
     sch.forEach((c, i) => {
       const x = S.x + (i ? 4 : -4);
       pos(c.pn, x, sy, streamZ(x), T, 0.15);
-      to(c.mix.gain, LV.stream * near * (0.85 + 0.15 * wander(T * 1.3, 20 + i)), T, 0.2);
-      c.layers.forEach((l) => { to(l.bp.frequency, l.f * (1 + 0.18 * wander(T * 2.7, l.s)), T, 0.2); to(l.lfo.frequency, l.lr * (1 + 0.35 * wander(T * 3.3, l.s + 7)), T, 0.2); });
+      to(c.mix.gain, LV.stream * near * (0.8 + 0.2 * wander(T * 0.4, 20 + i)), T, 0.3);          // slow surges only
+      to(c.bub.gain, 0.85 + 0.25 * wander(T * 0.9, 40 + i), T, 0.3);
+      to(c.hissG.gain, 0.05 * (0.7 + 0.3 * wander(T * 0.25, 50 + i)), T, 0.4);
+      to(c.hiss.frequency, 2600 * (1 + 0.15 * wander(T * 0.2, 60 + i)), T, 0.4);
     });
     st.near = near;
 
@@ -329,11 +354,11 @@ export function install(audio) {
 
   function bubblesTick(now) {
     if (st.near < 0.02) { nextBubble = Math.max(nextBubble, now); return; }
-    const rate = 6 + 5 * (0.5 + 0.5 * wander(now * 1.7, 30));
+    const rate = 1.5 + 2 * (0.5 + 0.5 * wander(now * 0.7, 30));
     while (nextBubble < now + LA) {
       const T = Math.max(nextBubble, now + 0.01), b = bubbles.find((c) => c.busy < T);
       if (b) {
-        const f0 = 420 * Math.pow(2, rr(0, 1.8)), dur = rr(0.025, 0.08), a = LV.bubble * rr(0.2, 1);
+        const f0 = rr(300, 900), dur = rr(0.03, 0.07), a = LV.bubble * rr(0.3, 1);   // the odd closer, bigger "blup"
         b.o.frequency.setValueAtTime(f0, T); b.o.frequency.exponentialRampToValueAtTime(f0 * rr(1.4, 2.2), T + dur);
         b.g.gain.setValueAtTime(0, T); b.g.gain.linearRampToValueAtTime(a, T + 0.003); b.g.gain.setTargetAtTime(0, T + 0.003, dur / 3.5);
         b.busy = T + dur * 1.5;
