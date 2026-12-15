@@ -8,8 +8,8 @@ export function buildPost(renderer, scene, camera, { dof: useDof = true } = {}) 
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
   composer.addPass(new RenderPass(scene, camera));
   let dof = null;
-  if (useDof) {   // focus follows dof.target (set to the mage each frame); sharp within ~focusRange of her
-    dof = new DepthOfFieldEffect(camera, { focusDistance: 6.5, focusRange: 4.2, bokehScale: 3.6, resolutionScale: 0.5 });
+  if (useDof) {   // focus follows dof.target (set to the mage each frame); sharp out to ~20 m, only the far forest softens
+    dof = new DepthOfFieldEffect(camera, { focusDistance: 6.5, focusRange: 16, bokehScale: 1.8, resolutionScale: 0.5 });
     dof.target = new THREE.Vector3();
     composer.addPass(new EffectPass(camera, dof));
   }
