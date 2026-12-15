@@ -36,6 +36,8 @@ export function setupTouch({ player, modes }) {
   press(jump, () => player.jump());
   press(sun, () => modes.throwAhead());
   bus.on('mode', ({ mode }) => sun.classList.toggle('on', mode === 'dark'));
+  const buzz = (p) => { try { navigator.vibrate?.(p); } catch {} };   // Android; iPhones ignore it
+  bus.on('orb', () => buzz(18)); bus.on('finale', () => buzz([30, 60, 30, 60, 80]));
   if (document.fullscreenEnabled || document.webkitFullscreenEnabled) {
     press(fs, () => {
       const d = document, r = d.documentElement;

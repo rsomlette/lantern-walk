@@ -25,12 +25,17 @@ export function buildFireflies(count = 150) {
   g.setAttribute('aA', new THREE.BufferAttribute(a, 4)); g.setAttribute('aB', new THREE.BufferAttribute(b, 4));
   const pts = new THREE.Points(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    uniforms: { uTime: lightTime, uFog: { value: FOG.density }, uPx: { value: 400 } },
-    vertexShader: `attribute vec3 aColor; attribute vec4 aA, aB; uniform float uTime, uFog, uPx; varying vec3 vCol; varying float vA, vFog;
+    uniforms: { uTime: lightTime, uFog: { value: FOG.density }, uPx: { value: 400 }, uStaff: { value: new THREE.Vector3(0, -99, 0) }, uGather: { value: 0 } },
+    vertexShader: `attribute vec3 aColor; attribute vec4 aA, aB; uniform float uTime, uFog, uPx, uGather; uniform vec3 uStaff; varying vec3 vCol; varying float vA, vFog;
       void main(){ float s = uTime * aA.w;
         vec3 p = position + vec3(sin(s + aA.x) * 1.6 + sin(s * 2.3 + aA.y) * 0.6, sin(s * 1.7 + aA.z) * 0.45, cos(s * 0.9 + aA.y) * 1.6 + sin(s * 1.9 + aA.x) * 0.5);
         float T = 0.5 + aB.x + 1.0 + aB.y, k = mod(uTime + aB.z, T);
         vA = k < 0.5 ? k / 0.5 : k < 0.5 + aB.x ? 1.0 : k < 1.5 + aB.x ? 1.0 - (k - 0.5 - aB.x) : 0.0;
+        // gather: fireflies within ~14 m circle the staff tip (interactions.js ramps uGather when she stands still)
+        float near = uGather * smoothstep(14.0, 6.0, distance(position.xz, uStaff.xz));
+        float r = 0.5 + fract(aB.z * 0.37) * 1.0, s2 = uTime * (0.5 + aA.w);
+        p = mix(p, uStaff + vec3(cos(s2 + aA.x) * r, sin(s2 * 1.3 + aA.z) * 0.45 + 0.2, sin(s2 + aA.x) * r), near);
+        vA = max(vA, near * 0.85);
         vCol = aColor * 3.2; vec4 mv = modelViewMatrix * vec4(p, 1.0); ${FOG_GLSL}
         gl_PointSize = clamp(uPx * 0.06 * aB.w / -mv.z, 1.5, 14.0) * (0.6 + 0.4 * vA); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vCol; varying float vA, vFog;
@@ -76,12 +81,13 @@ export function buildSparks(max = 300) {
     vertexShader: 'attribute float aLife; attribute vec3 aColor; uniform float uPx; varying float vL; varying vec3 vC; void main(){ vL = aLife; vC = aColor; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aLife > 0.0 ? clamp(uPx * 0.07 * (0.4 + aLife) / -mv.z, 1.0, 18.0) : 0.0; gl_Position = projectionMatrix * mv; }',
     fragmentShader: 'varying float vL; varying vec3 vC; void main(){ if (vL <= 0.0) discard; float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vC * 4.0, smoothstep(0.5, 0.0, d) * min(1.0, vL * 1.6)); }',
   }));
+  const grav = new Float32Array(max);
   pts.frustumCulled = false; pts.name = 'sparks'; let next = 0; const R = rng(41), gold = new THREE.Color('#ffd36a');
-  pts.userData.burst = (p, n = 30, color = gold) => {
+  pts.userData.burst = (p, n = 30, color = gold, { rise = false } = {}) => {   // rise: slow floating spores instead of falling sparks
     for (let k = 0; k < n; k++) {
-      const i = next; next = (next + 1) % max; const th = R() * 6.28, ph = Math.acos(2 * R() - 1), sp = 1.5 + R() * 3;
+      const i = next; next = (next + 1) % max; const th = R() * 6.28, ph = Math.acos(2 * R() - 1), sp = rise ? 0.3 + R() * 0.9 : 1.5 + R() * 3;
       pos.set([p.x, p.y, p.z], i * 3); vel.set([Math.sin(ph) * Math.cos(th) * sp, Math.abs(Math.cos(ph)) * sp + 1, Math.sin(ph) * Math.sin(th) * sp], i * 3);
-      life[i] = 0.7 + R() * 0.6; col.set([color.r, color.g, color.b], i * 3);
+      life[i] = rise ? 2.2 + R() * 1.8 : 0.7 + R() * 0.6; grav[i] = rise ? -0.35 : 5; col.set([color.r, color.g, color.b], i * 3);
     }
     g.attributes.aColor.needsUpdate = true;
   };
@@ -89,7 +95,7 @@ export function buildSparks(max = 300) {
     let any = false;
     for (let i = 0; i < max; i++) {
       if (life[i] <= 0) continue; any = true; life[i] -= dt;
-      vel[i * 3 + 1] -= 5 * dt; for (let k = 0; k < 3; k++) { vel[i * 3 + k] *= 1 - 1.8 * dt; pos[i * 3 + k] += vel[i * 3 + k] * dt; }
+      vel[i * 3 + 1] -= grav[i] * dt; for (let k = 0; k < 3; k++) { vel[i * 3 + k] *= 1 - 1.8 * dt; pos[i * 3 + k] += vel[i * 3 + k] * dt; }
     }
     if (any) { g.attributes.position.needsUpdate = true; g.attributes.aLife.needsUpdate = true; }
   };

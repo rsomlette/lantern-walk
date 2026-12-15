@@ -4,8 +4,12 @@
 import * as THREE from 'three';
 import { radialTexture } from './util.js';
 import { bus } from './events.js';
+import { lockMode } from './desktop.js';
 
 export const SUN = { charges: 3, recharge: 5, cooldown: 0.55, life: 7, fade: 1.6, range: 16, maxActive: 3 };
+// Suns are earned: you start Pitch Black with none. Each orb gives you one on the spot, and the staff holds more as you
+// go: 1 sun after the 1st orb, 2 after the 4th, 3 after the 7th. Empty slots recharge (SUN.recharge s each).
+const capacityFor = (orbs) => (orbs >= 7 ? 3 : orbs >= 4 ? 2 : orbs >= 1 ? 1 : 0);
 const SUN_COLOR = new THREE.Color('#ffe2b0'), WARM = new THREE.Color('#ffc978');
 
 export function createModes(ctx) {
@@ -39,7 +43,11 @@ export function createModes(ctx) {
   // dark-only objects live in the scene only in dark mode, so dusk is exactly the original (same lights, one shadow caster)
   const darkOnly = [spot, spot.target, ...suns.map((s) => s.g)];
   points.lights.filter((s) => s.lantern).forEach((s, j) => { s.li = j; });
-  let mode = 'dusk', charges = SUN.charges, rechargeT = 0, cooldown = 0, denyT = 0;
+  let mode = 'dusk', charges = 0, cap = 0, rechargeT = 0, cooldown = 0, denyT = 0;
+  bus.on('orb', ({ n }) => {
+    const before = cap; cap = capacityFor(n); charges = Math.min(cap, charges + 1); if (charges >= cap) rechargeT = 0;
+    if (mode === 'dark' && cap > before) ui.toast(before === 0 ? 'the orb\'s light stays in your staff: click to throw a little sun' : 'your staff can hold ' + cap + ' suns now');
+  });
 
   function setMode(m) {
     mode = m; const dark = m === 'dark';
@@ -58,6 +66,7 @@ export function createModes(ctx) {
     for (const s of suns) { if (s.state !== 'idle') bus.emit('sunOut', { id: suns.indexOf(s) * 1000 + s.id, x: s.to.x, y: s.to.y, z: s.to.z }); s.state = 'idle'; s.g.visible = false; s.light.intensity = 0; pools.userData.setStrength(s.pool, 0); }
     // bioluminescence stays, but faint; lanterns start dark (lit by the player)
     glowUniforms.uDim.value = dark ? 0.18 : 1; fx.mist.userData.gain = dark ? 0.2 : 1;
+    scene.getObjectByName('wind')?.userData.setDim(dark ? 0.3 : 1);
     for (const s of points.lights) {
       if (s.lantern) { s.lit = !dark; s.gain = dark ? 0 : 1; s.lantern.glass.emissiveIntensity = dark ? 0 : 6; s.lantern.sprite.material.opacity = dark ? 0 : 0.55; }
       else s.gain = dark ? 0.22 : 1;
@@ -65,8 +74,8 @@ export function createModes(ctx) {
     poolInfo.glow.forEach((i) => pools.userData.setStrength(i, poolInfo.base[i] * (dark ? 0.28 : 1)));
     poolInfo.lantern.forEach((i) => pools.userData.setStrength(i, dark ? 0 : poolInfo.base[i]));
     post.vignette.darkness = dark ? 0.7 : dusk.vignette; post.bloom.intensity = dark ? 1.6 : dusk.bloom;
-    charges = SUN.charges; rechargeT = 0; cooldown = 0;
-    ui.setMode(m); ui.setCharges(charges, 0, SUN.charges);
+    cooldown = 0;   // charges and capacity carry over: they come from the orbs
+    ui.setMode(m); ui.setCharges(charges, 0, cap);
     bus.emit('mode', { mode: m });
   }
 
@@ -87,7 +96,7 @@ export function createModes(ctx) {
     if (!player.cast()) return false;
     if (s.state !== 'idle') bus.emit('sunOut', { id: suns.indexOf(s) * 1000 + s.id, x: s.to.x, y: s.to.y, z: s.to.z });   // recycled
     player.faceTo(pp.x + dx, pp.z + dz);
-    charges--; cooldown = SUN.cooldown; if (charges < SUN.charges && rechargeT <= 0) rechargeT = SUN.recharge;
+    charges--; cooldown = SUN.cooldown; if (charges < cap && rechargeT <= 0) rechargeT = SUN.recharge;
     const tx = pp.x + dx, tz = pp.z + dz;
     s.to.set(tx, world.groundAt(tx, tz) + 0.75, tz); s.dist = Math.hypot(dx, dz);
     s.id = (s.id || 0) + 1; s.sputtered = false; player.staffTip(P); bus.emit('cast', { x: P.x, y: P.y, z: P.z, charges, dist: s.dist });
@@ -104,8 +113,17 @@ export function createModes(ctx) {
   window.addEventListener('pointerup', (e) => {
     lift(e);
     if (!down || e.button !== 0) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null;
+    if (lockMode && e.pointerType === 'mouse') return;   // desktop with mouse look: clicks throw at the aim ring instead
     if (moved < 6 && dt < 350 && mode === 'dark') { groundHit(e.clientX, e.clientY, Q); throwAt(Q.x, Q.z); }
   });
+  // mouse look: a click throws at the ring on the ground (where the camera aims)
+  const AIM = new THREE.Vector3();
+  dom.addEventListener('pointerdown', (e) => { if (document.pointerLockElement === dom && e.button === 0 && mode === 'dark') { player.aim(AIM); throwAt(AIM.x, AIM.z); } });
+  const ring = new THREE.Group(); ring.renderOrder = 5;
+  { const mat = (o) => new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -4, side: THREE.DoubleSide });
+    const outer = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.8, 48), mat(1)), dot = new THREE.Mesh(new THREE.CircleGeometry(0.09, 16), mat(1));
+    for (const m of [outer, dot]) { m.rotation.x = -Math.PI / 2; ring.add(m); } ring.userData.mats = [outer.material, dot.material]; }
+  ring.visible = false; darkOnly.push(ring);
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyF' || e.repeat || mode !== 'dark') return;
     throwAhead();
@@ -116,10 +134,14 @@ export function createModes(ctx) {
   function update(t, dt) {
     if (mode !== 'dark') return;
     const pp = player.root.position;
+    // aim ring: only with mouse look; bright when a sun is ready, faint when not
+    ring.visible = document.pointerLockElement === dom && !player.locked;
+    if (ring.visible) { player.aim(AIM); ring.position.set(AIM.x, AIM.y + 0.06, AIM.z);
+      const ready = charges >= 1 && cooldown <= 0, o = ready ? 0.55 + 0.15 * Math.sin(t * 4) : 0.12; ring.userData.mats.forEach((m, i) => (m.opacity = i ? o * 1.3 : o)); }
     // recharge + cooldown
     cooldown = Math.max(0, cooldown - dt);
-    if (charges < SUN.charges) { rechargeT -= dt; if (rechargeT <= 0) { charges++; rechargeT = charges < SUN.charges ? SUN.recharge : 0; } }
-    ui.setCharges(charges, charges < SUN.charges ? 1 - rechargeT / SUN.recharge : 0, SUN.charges);
+    if (charges < cap) { if (rechargeT <= 0) rechargeT = SUN.recharge; rechargeT -= dt; if (rechargeT <= 0) { charges++; rechargeT = charges < cap ? SUN.recharge : 0; } }
+    ui.setCharges(charges, charges < cap ? 1 - rechargeT / SUN.recharge : 0, cap);
     // staff light breathes, flares briefly when casting / when a throw is denied
     denyT = Math.max(0, denyT - dt);
     player.staffLight.intensity = 5 * (0.93 + 0.07 * Math.sin(t * 7.3) * Math.sin(t * 2.9)) * (1 - denyT * 1.5);
@@ -164,7 +186,7 @@ export function createModes(ctx) {
 
   return {
     setMode, update, throwAt, throwAhead, get mode() { return mode; },
-    state: () => ({ mode, charges, cooldown: +cooldown.toFixed(2), active: suns.filter((s) => s.state !== 'idle').length,
+    state: () => ({ mode, charges, capacity: cap, cooldown: +cooldown.toFixed(2), active: suns.filter((s) => s.state !== 'idle').length,
       suns: suns.filter((s) => s.state === 'burn').map((s) => ({ x: +s.to.x.toFixed(1), z: +s.to.z.toFixed(1), k: +s.k.toFixed(2) })),
       lanternsLit: points.lights.filter((s) => s.lantern && s.lit).length }),
   };

@@ -117,8 +117,9 @@ function step(d) {
   const run = !!d.run;
   const v = voice(playerAt(d), { prio: 0, send: 1, sendDest: playerVerb }); if (!v) return;
   const t = ctx.currentTime + 0.006 + Math.random() * 0.014;           // timing jitter
-  const lvl = 0.33 * (run ? 1.35 : 1) * rnd(0.78, 1.15);
+  const lvl = 0.62 * (run ? 1.3 : 1) * rnd(0.8, 1.12);
   if (d.surface === 'stone') stoneKnock(v, t, lvl, run, 1); else groundFall(v, t, lvl, run, 1);
+  if (d.foliage > 0.08) rustle(v, t, d.foliage, run);
   commit(v);
 }
 function groundFall(v, t, lvl, run, k) {
@@ -132,6 +133,18 @@ function groundFall(v, t, lvl, run, k) {
     lp2 = F(v, 'lowpass', run ? 5200 : 4200), cg = G(v);
   chain(p, bp, lp2, cg, v.out);
   spikes(cg.gain, tc, Math.round(rnd(2, 5) * k), 0.05 * k, 0.22 * lvl * (run ? 1.25 : 1) * Math.sqrt(k), run ? 0.006 : 0.008);
+}
+// walking through grass and plants: a soft swish of leaves brushing the legs, longer and brighter when running
+function rustle(v, t, amt, run) {
+  const dur = run ? 0.32 : 0.45, t0 = t + rnd(0.0, 0.04);
+  const p = N(v, 'pink', t0, t0 + dur + 0.2), bp = F(v, 'bandpass', rnd(2600, 3800), 0.55), hp = F(v, 'highpass', 900), g = G(v);
+  bp.frequency.setValueAtTime(bp.frequency.value * 0.7, t0); bp.frequency.linearRampToValueAtTime(bp.frequency.value * (run ? 1.5 : 1.25), t0 + dur);
+  chain(p, bp, hp, g, v.out);
+  const a = 0.22 * Math.min(1, amt * 1.3) * (run ? 1.3 : 1) * rnd(0.8, 1.1);
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(a, t0 + dur * 0.35); g.gain.setTargetAtTime(0, t0 + dur * 0.45, dur * 0.25);
+  // a few dry leaf ticks inside the swish
+  const c = N(v, 'white', t0, t0 + dur), cb = F(v, 'bandpass', rnd(4500, 6500), 1.4), cg = G(v);
+  chain(c, cb, cg, v.out); spikes(cg.gain, t0 + 0.03, Math.round(rnd(3, 7)), dur * 0.8, a * 0.9, 0.006);
 }
 function stoneKnock(v, t, lvl, run, k) {
   const w = N(v, 'white', t, t + 0.05), bp = F(v, 'bandpass', rnd(1500, 2300), 2.5), lp = F(v, 'lowpass', 4500), g = G(v);
@@ -400,6 +413,21 @@ function lantern(d) {
   commit(v);
 }
 
+// spores: a soft airy puff and a few tiny high twinkles from C major pentatonic, as glowing spores float up
+function spores(d) {
+  const v = voice(null, { send: 0.5, prio: 0 }); if (!v) return;
+  v.out.connect(at(v, d.x, d.y, d.z, 3));
+  const t = ctx.currentTime + 0.005;
+  const p = N(v, 'pink', t, t + 0.9), bp = F(v, 'bandpass', 1800, 0.7), g = G(v);
+  bp.frequency.setValueAtTime(900, t); bp.frequency.exponentialRampToValueAtTime(3200, t + 0.35);
+  chain(p, bp, g, v.out); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.09, t + 0.05); g.gain.setTargetAtTime(0, t + 0.1, 0.18);
+  [0, 4, 7, 9, 12].sort(() => Math.random() - 0.5).slice(0, 3).forEach((st, i) => {
+    const tt = t + 0.08 + i * rnd(0.07, 0.13), f = 2093 * Math.pow(2, st / 12), o = O(v, 'sine', f, tt, tt + 0.9), og = G(v);
+    chain(o, og, v.out); perc(og.gain, tt, 0.003, 0.025, 0.22);
+  });
+  commit(v);
+}
+
 // ---------------------------------------------------------------- install
 export function install(audio) {
   A = audio; ctx = audio.ctx;
@@ -413,6 +441,7 @@ export function install(audio) {
   on('orb', orb); on('finale', finale);
   on('cast', cast); on('sunLaunch', sunLaunch); on('sunLand', sunLand); on('sunSputter', sunSputter); on('sunOut', sunOut); on('deny', deny);
   on('lantern', lantern);
+  on('spores', spores);
   on('mode', (d) => {
     const t = ctx.currentTime;
     playerVerb.gain.setTargetAtTime(d.mode === 'dark' ? 0.2 : 0.1, t, 0.5);

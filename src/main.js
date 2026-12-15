@@ -17,6 +17,10 @@ import * as music from './audio/music.js';
 import * as sfx from './audio/sfx.js';
 import { streamZ } from './terrain.js';
 import { isTouch, setupTouch } from './touch.js';
+import { setupDesktop } from './desktop.js';
+import { createInteractions } from './interactions.js';
+import { gustAt } from './wind.js';
+import { buildWindMotes } from './windmotes.js';
 
 const MODELS = [
   ...[1, 2, 3, 4, 5].flatMap((i) => [`CommonTree_${i}`, `Pine_${i}`, `TwistedTree_${i}`, `DeadTree_${i}`]),
@@ -63,18 +67,21 @@ async function start() {
 
   const fx = { fireflies: buildFireflies(150), mist: buildMist(25), sparks: buildSparks(300), dust: buildDust(24) };
   scene.add(fx.fireflies, fx.mist, fx.sparks, fx.dust);
+  const windMotes = buildWindMotes(isTouch() ? { motes: 450, leaves: 40 } : {}); scene.add(windMotes);
 
   const player = createPlayer(mageGltf, world, camera, renderer.domElement, fx);
   scene.add(player.root); player.teleport(0, 30);
   const orbs = buildOrbs(world.orbSpots, world, pools, orbOffset); scene.add(orbs.group);
-  const post = buildPost(renderer, scene, camera), { composer } = post;
+  const post = buildPost(renderer, scene, camera, { dof: !isTouch() }), { composer } = post;
   const modes = createModes({ scene, camera, dom: renderer.domElement, player, world, lights, points, lanterns, pools, poolInfo, sky, water, fx, glowUniforms, post, ui });
 
+  let desktop = { paused: false, start() {} };
   // ---- sound: one AudioContext, unlocked by the first click/key; M mutes ----
   const audio = createAudio({ ctx: new (window.AudioContext || window.webkitAudioContext)(), bus });
   for (const mod of [ambience, music, sfx]) { try { mod.install(audio); } catch (e) { console.warn('audio module failed to install', e); } }
-  const unlock = () => audio.unlock(); addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
+  const unlock = () => { if (!desktop.paused) audio.unlock(); }; addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);   // not while paused: the pause menu keeps it quiet
   addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat) { audio.setMuted(!audio.muted); ui.toast(audio.muted ? 'sound off' : 'sound on'); } });
+  const interactions = createInteractions({ world, player, fx });
   const fwd = new THREE.Vector3(), tick = { player: {}, cam: {}, stream: {} };
 
   let flareT = -1;
@@ -87,29 +94,31 @@ async function start() {
 
   const resize = () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-    const h = innerHeight * renderer.getPixelRatio(); fx.fireflies.userData.resize(h, camera.fov); fx.sparks.material.uniforms.uPx.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    const h = innerHeight * renderer.getPixelRatio(); fx.fireflies.userData.resize(h, camera.fov); windMotes.userData.resize(h, camera.fov); fx.sparks.material.uniforms.uPx.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   };
   addEventListener('resize', resize); resize();
 
   const clock = new THREE.Clock(); let t = 0;
   renderer.setAnimationLoop(() => {
+    if (desktop.paused) { clock.getDelta(); return; }   // paused: nothing moves; the canvas keeps the last frame
     const dt = Math.min(clock.getDelta(), 0.05); t += dt;
     wind.uniforms.uTime.value = t; glowUniforms.uTime.value = t; lightTime.value = t;
-    player.update(dt); modes.update(t, dt);
+    player.update(dt); modes.update(t, dt); interactions.update(t, dt);
+    if (post.dof) post.dof.target.set(player.root.position.x, player.root.position.y + 1.0, player.root.position.z);
     camera.getWorldDirection(fwd); audio.setListener(camera.position.x, camera.position.y, camera.position.z, fwd.x, fwd.y, fwd.z);
     { const pp = player.root.position; let bx = pp.x, bd = 1e9; for (let x = pp.x - 12; x <= pp.x + 12; x += 0.5) { const d = Math.hypot(x - pp.x, streamZ(x) - pp.z); if (d < bd) { bd = d; bx = x; } }
       Object.assign(tick.player, { x: pp.x, y: pp.y, z: pp.z, speed: player.speed, grounded: player.grounded }); Object.assign(tick.cam, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
-      Object.assign(tick.stream, { x: bx, z: streamZ(bx), dist: bd }); tick.t = t; tick.dt = dt; tick.mode = modes.mode; tick.collected = orbs.collected; bus.emit('tick', tick); }
+      Object.assign(tick.stream, { x: bx, z: streamZ(bx), dist: bd }); tick.gust = gustAt(pp.x, pp.z, t); tick.t = t; tick.dt = dt; tick.mode = modes.mode; tick.collected = orbs.collected; bus.emit('tick', tick); }
     orbs.update(t, dt, player, fx.sparks);
     lights.update(player.root.position, camera);
     if (flareT >= 0) { flareT += dt; const k = flareT < 0.4 ? flareT / 0.4 : flareT < 3 ? 1 : Math.max(0, 1 - (flareT - 3) / 1.2); glowUniforms.uBoostRing.value = 1 + k; points.flare = 1 + k; if (flareT > 4.2) flareT = -1; }
     points.update(t); lanterns.userData.update(t); water.userData.update(t);
-    fx.mist.userData.update(t, camera); fx.sparks.userData.update(dt); fx.dust.userData.update(dt);
+    fx.mist.userData.update(t, camera); fx.sparks.userData.update(dt); fx.dust.userData.update(dt); windMotes.userData.update(t, dt, player.root.position);
     sky.position.copy(camera.position);
     composer.render(dt);
   });
 
-  window.__game = {
+  window.__game = { tickGust: () => tick.gust ?? null,
     renderer, scene, camera, composer, player: player.root, mixer: player.mixer, orbs: orbs.orbs,
     collected: () => orbs.collected, teleport: (x, z) => player.teleport(x, z), world, stepFrom: player.stepFrom,
     pathPoints: pathCurve.getSpacedPoints(40).map((v) => [v.x, v.z]),
@@ -117,10 +126,11 @@ async function start() {
     audio, get mode() { return modes.mode; }, setMode: (m) => modes.setMode(m), sun: () => modes.state(), throwLight: (x, z) => modes.throwAt(x, z),
   };
   setupTouch({ player, modes });
+  desktop = setupDesktop({ dom: renderer.domElement, player, modes, audio, ui });
   ui.progress(1); ui.ready();
   // ?mode=dusk|dark skips the title menu (used by the automated tests)
   const q = new URLSearchParams(location.search).get('mode');
-  if (q === 'dusk' || q === 'dark') modes.setMode(q);
-  else { player.locked = true; ui.chooseMode().then((m) => { modes.setMode(m); player.locked = false; }); }
+  if (q === 'dusk' || q === 'dark') { modes.setMode(q); desktop.start(); }
+  else { player.locked = true; ui.chooseMode().then((m) => { modes.setMode(m); player.locked = false; desktop.start(); }); }
 }
 start().catch((e) => { console.error(e); document.getElementById('loading').textContent = 'failed to load: ' + e.message; });

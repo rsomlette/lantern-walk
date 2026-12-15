@@ -21,12 +21,16 @@ crosses a stream on stepping stones and collects ten glowing orbs on the way to 
 | Move | WASD or arrow keys | joystick under your left thumb |
 | Run | hold Shift | push the joystick to the edge |
 | Jump | Space | ⤒ button |
-| Camera | drag to orbit, wheel to zoom | drag on the right side, pinch to zoom |
-| Throw a sun (Pitch Black) | click the ground, or F | tap the ground, or ☀ |
-| Mute | M | |
+| Camera | move the mouse, wheel to zoom | drag on the right side, pinch to zoom |
+| Throw a sun (Pitch Black) | click to throw at the ring on the ground, or F | tap the ground, or ☀ |
+| Menu | Esc | ❚❚ button |
 
-The sound starts on your first click or tap. A GPU from the last few years helps, since the forest is dense and Pitch
-Black renders moving shadows.
+Once you pick a mode, the game captures the mouse so moving it turns the camera, as in most third-person PC games.
+Esc gives the mouse back and opens the menu. From there you can resume, switch between Dusk and Pitch Black
+without losing your orbs, change the mouse speed or invert it, turn the sound on or off (also M), or start over.
+
+The sound starts with your first click or tap. A GPU from the last few years helps, since the forest is dense and
+Pitch Black renders moving shadows.
 
 ## Sound
 

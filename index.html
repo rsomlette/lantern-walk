@@ -76,6 +76,31 @@
       #counter { font-size: 20px; top: 14px; right: 16px; padding: 6px 14px; } #charges { top: 58px; right: 18px; } #msg { font-size: 30px; }
     }
     @media (max-width: 480px) { #menu .cards { flex-direction: column; align-items: center; } #menu button kbd { display: none; } }
+    /* ---- pause menu ---- */
+    #pause { position: absolute; inset: 0; z-index: 12; display: grid; place-items: center; pointer-events: auto; background: rgba(4,2,12,.45); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
+      opacity: 0; visibility: hidden; transition: opacity .25s, visibility .25s; }
+    #pause.show { opacity: 1; visibility: visible; }
+    #pause .panel { width: min(420px, 92vw); padding: 26px 26px 18px; border-radius: 20px; background: rgba(22,14,48,.82); box-shadow: inset 0 0 0 1px rgba(255,224,138,.22), 0 20px 60px rgba(0,0,0,.6); color: #f4ecff; }
+    #pause h2 { margin: 0 0 16px; text-align: center; font-size: 30px; letter-spacing: 2px; color: #fff3c8; }
+    #pause button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 14px; border-radius: 12px;
+      background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,224,138,.18); font-size: 16px; transition: background .15s, box-shadow .15s; }
+    #pause button:hover, #pause button:focus-visible { background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,224,138,.5); }
+    #pause button.primary { width: 100%; margin-bottom: 12px; font-size: 19px; font-weight: 700; background: rgba(255,200,110,.2); color: #fff3c8; }
+    #pause .modes, #pause .row { display: flex; gap: 10px; margin-bottom: 12px; } #pause .modes button, #pause .row button { flex: 1; }
+    #pause .modes button.current { background: rgba(255,200,110,.22); box-shadow: inset 0 0 0 2px rgba(255,214,140,.8); }
+    #pause kbd { font: 11px ui-monospace, monospace; padding: 2px 6px; border-radius: 5px; background: rgba(255,255,255,.12); color: #d8ccff; }
+    #pause .opts { display: grid; gap: 8px; margin: 4px 2px 14px; font-size: 14px; color: #d8ccff; }
+    #pause .opts label { display: flex; align-items: center; justify-content: space-between; gap: 12px; } #pause .opts label.check { justify-content: flex-start; }
+    #pause input[type=range] { flex: 1; max-width: 200px; accent-color: #ffc66e; } #pause input[type=checkbox] { accent-color: #ffc66e; width: 16px; height: 16px; }
+    #pause .keys { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: #a99cc8; text-align: center; }
+    #pause-note { margin: 0; min-height: 0; font-size: 13px; color: #ffcf8a; text-align: center; }
+    body.touch #pause .mouse-only, body.touch #pause kbd { display: none; }
+    #pausebtn { display: none; }
+    body.touch #pausebtn { display: block; position: absolute; z-index: 3; top: 18px; left: calc(env(safe-area-inset-left) + 72px); pointer-events: auto; border: 0; border-radius: 12px; width: 44px; height: 44px;
+      font-size: 15px; color: #fff3c8; background: rgba(20,14,40,.45); }
+    body.menu-open #pausebtn, body.paused #pausebtn { display: none !important; }
+    body.paused .tzone, body.paused .tbtn { display: none !important; }
+    body.mouselook canvas { cursor: none; }
     #loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 20px; letter-spacing: 2px; color: #c9b8ff;
       background: #120e24; transition: opacity 1s; }
   </style>
@@ -93,8 +118,23 @@
         <p class="sub">a little mage's lantern walk</p>
         <div class="cards">
           <button id="dusk"><kbd>1</kbd><span class="ic">🌆</span><b>Dusk</b><small>The forest at twilight: glowing mushrooms, lanterns and fireflies light the path.</small></button>
-          <button id="dark"><kbd>2</kbd><span class="ic">🌑</span><b>Pitch Black</b><small>No moon. Your staff is the only light. Click (or F) to throw a little sun: 3 charges, they recharge. Touch a dark lantern to wake it.</small></button>
+          <button id="dark"><kbd>2</kbd><span class="ic">🌑</span><b>Pitch Black</b><small>No moon. Your staff is the only light. Click to throw a little sun where the ring is (or F): 3 charges, they recharge. Touch a dark lantern to wake it.</small></button>
         </div>
+      </div>
+    </div>
+    <button id="pausebtn" aria-label="menu">❚❚</button>
+    <div id="pause">
+      <div class="panel">
+        <h2>Paused</h2>
+        <button id="resume" class="primary">▶&nbsp; Resume <kbd>Enter</kbd></button>
+        <div class="modes"><button data-mode="dusk">🌆 Dusk <kbd>1</kbd></button><button data-mode="dark">🌑 Pitch Black <kbd>2</kbd></button></div>
+        <div class="opts mouse-only">
+          <label>Mouse speed <input id="sens" type="range" min="0.3" max="2.5" step="0.05" /></label>
+          <label class="check"><input id="invert" type="checkbox" /> Invert mouse up/down</label>
+        </div>
+        <div class="row"><button id="sound">Sound: <span>on</span> <kbd>M</kbd></button><button id="restart">Start over</button></div>
+        <p id="pause-note"></p>
+        <p class="keys mouse-only">Mouse: look · WASD: move · Shift: run · Space: jump · wheel: zoom · click or F: throw a sun (Pitch Black) · Esc: this menu</p>
       </div>
     </div>
     <div id="loading">entering the forest…</div>

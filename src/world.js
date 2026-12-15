@@ -6,7 +6,7 @@ import { rng } from './util.js';
 
 export const CLEARING = new THREE.Vector2(0, -33.5);
 export const GLOW_CYAN = new THREE.Color('#7ff3ff'), GLOW_MAGENTA = new THREE.Color('#ff7ae6');
-export const glowUniforms = { uTime: { value: 0 }, uBoostRing: { value: 1 }, uDim: { value: 1 } };
+export const glowUniforms = { uTime: { value: 0 }, uBoostRing: { value: 1 }, uDim: { value: 1 }, uPlayer: { value: new THREE.Vector3(0, -99, 0) } };
 
 const pathAt = (u, side = 0) => { const p = pathCurve.getPointAt(u), t = pathCurve.getTangentAt(u); return new THREE.Vector2(p.x - t.z * side, p.z + t.x * side); };
 
@@ -15,8 +15,15 @@ function glowMaterial(base, color, intensity, ring) {
   const m = base.clone(); m.emissive = color.clone(); m.emissiveMap = base.map; m.emissiveIntensity = intensity;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = glowUniforms.uTime; sh.uniforms.uBoost = ring ? glowUniforms.uBoostRing : { value: 1 }; sh.uniforms.uDim = glowUniforms.uDim;
-    sh.vertexShader = 'attribute vec2 aBreath;\nuniform float uTime;\nvarying float vBreath;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBreath = 1.0 + 0.25 * sin(uTime * 6.2831 / aBreath.y + aBreath.x);');
+    sh.uniforms.uPlayer = glowUniforms.uPlayer;
+    sh.vertexShader = 'attribute vec2 aBreath;\nuniform float uTime;\nuniform vec3 uPlayer;\nvarying float vBreath;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vBreath = 1.0 + 0.25 * sin(uTime * 6.2831 / aBreath.y + aBreath.x);
+        #ifdef USE_INSTANCING   // squash and spread when the mage walks through, brighter while squashed
+          vec3 io = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float sq = smoothstep(1.5, 0.35, distance(io.xz, uPlayer.xz)) * step(abs(io.y - uPlayer.y), 2.0);
+          transformed.y *= 1.0 - 0.3 * sq; transformed.xz *= 1.0 + 0.16 * sq; vBreath += 0.6 * sq;
+        #endif`);
     sh.fragmentShader = 'uniform float uBoost, uDim;\nvarying float vBreath;\n' +
       sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vBreath * uBoost * uDim;');
   };
@@ -26,7 +33,7 @@ function glowMaterial(base, color, intensity, ring) {
 
 export function buildWorld() {
   const R = rng(7), group = new THREE.Group(); group.name = 'forest';
-  const colliders = [], darkSpots = [], taken = [];
+  const colliders = [], darkSpots = [], taken = [], solids = [];   // solids: flat tops you can stand on (rocks)
   const free = (x, z, r) => taken.every(([a, b, c]) => (a - x) ** 2 + (b - z) ** 2 > (r + c) ** 2);
   const reserve = (x, z, r) => taken.push([x, z, r]);
   const P = (name, x, z, s, opts = {}) => ({ name, matrix: matrixFrom(x, heightAt(x, z) + (opts.dy || 0), z, opts.rot ?? R() * Math.PI * 2, s, opts.tx || 0, opts.tz || 0) });
@@ -86,33 +93,47 @@ export function buildWorld() {
     } return out;
   };
   const dry = (x, z) => distToStream(x, z) > 2.6;
-  group.add(instanced(scatter(95, ['Bush_Common', 'Bush_Common_Flowers'], 0.6, 1.2, (x, z) => pathDist(x, z) > 2.6 && dry(x, z) && Math.hypot(x - CLEARING.x, z - CLEARING.y) > 6, { noTaken: true }),
-    { castShadow: true, materialFor: (m) => addSway(m, 0.05, 0.4) }));
-  group.add(instanced(scatter(70, ['Fern_1'], 0.13, 0.22, (x, z) => pathDist(x, z) > 2.2 && dry(x, z)).concat(
-    scatter(50, ['Plant_1', 'Plant_1_Big', 'Plant_7', 'Plant_7_Big', 'Clover_1', 'Clover_2'], 0.45, 0.9, (x, z) => pathDist(x, z) > 2.0 && dry(x, z))),
-    { materialFor: (m) => addSway(m, 0.06, 0.2) }));
-  group.add(instanced(scatter(650, ['Grass_Common_Short', 'Grass_Common_Tall', 'Grass_Wispy_Short', 'Grass_Wispy_Tall'], 0.45, 0.85,
-    (x, z) => { const d = pathDist(x, z); return d > 1.75 && dry(x, z) && (d < 7 || R() < 0.45); }), { materialFor: (m) => addSway(m, 0.09, 0.1) }));
-  group.add(instanced(scatter(190, ['Flower_3_Group', 'Flower_3_Single', 'Flower_4_Group', 'Flower_4_Single'], 0.3, 0.48,
-    (x, z) => { const d = pathDist(x, z); return d > 1.9 && dry(x, z) && (d < 6 || R() < 0.3); }), { materialFor: (m) => addSway(m, 0.08, 0.2) }));
+  const bushes = scatter(95, ['Bush_Common', 'Bush_Common_Flowers'], 0.6, 1.2, (x, z) => pathDist(x, z) > 2.6 && dry(x, z) && Math.hypot(x - CLEARING.x, z - CLEARING.y) > 6, { noTaken: true });
+  group.add(instanced(bushes, { castShadow: true, materialFor: (m) => addSway(m, 0.05, 0.4, 0.2, 0.12) }));
+  const plants = scatter(70, ['Fern_1'], 0.13, 0.22, (x, z) => pathDist(x, z) > 2.2 && dry(x, z)).concat(
+    scatter(50, ['Plant_1', 'Plant_1_Big', 'Plant_7', 'Plant_7_Big', 'Clover_1', 'Clover_2'], 0.45, 0.9, (x, z) => pathDist(x, z) > 2.0 && dry(x, z)));
+  group.add(instanced(plants, { materialFor: (m) => addSway(m, 0.06, 0.2, 0.2, 0.35) }));
+  const GRASS = ['Grass_Common_Short', 'Grass_Common_Tall', 'Grass_Wispy_Short', 'Grass_Wispy_Tall'];
+  const grass = scatter(650, GRASS, 0.45, 0.85, (x, z) => { const d = pathDist(x, z); return d > 1.75 && dry(x, z) && (d < 7 || R() < 0.45); });
+  const flowers = scatter(190, ['Flower_3_Group', 'Flower_3_Single', 'Flower_4_Group', 'Flower_4_Single'], 0.3, 0.48,
+    (x, z) => { const d = pathDist(x, z); return d > 1.9 && dry(x, z) && (d < 6 || R() < 0.3); });
+  group.add(instanced(flowers, { materialFor: (m) => addSway(m, 0.08, 0.2, 0.2, 0.4) }));
   group.add(instanced(scatter(110, ['Pebble_Round_1', 'Pebble_Round_2', 'Pebble_Round_3', 'Pebble_Square_1', 'Pebble_Square_3', 'Pebble_Square_5'], 0.7, 1.4,
     (x, z) => { const d = pathDist(x, z); return d > 1.3 && d < 2.3 && dry(x, z); })));
   const flags = []; for (let u = 0.0; u < 1.0; u += 0.035) { if (Math.abs(u - crossU) < 0.06 || R() < 0.35) continue; const p = pathAt(u, (R() - 0.5) * 1.2); flags.push(P(pick(['RockPath_Round_Small_1', 'RockPath_Round_Small_2', 'RockPath_Square_Small_1', 'RockPath_Round_Thin']), p.x, p.y, 0.8, { dy: -0.04 })); }
   group.add(instanced(flags));
   const rocks = scatter(36, ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'], 0.35, 1.1, (x, z) => pathDist(x, z) > 3 && free(x, z, 1.2), { dy: -0.1 });
-  rocks.forEach((r) => { const e = new THREE.Vector3(), s = new THREE.Vector3(); r.matrix.decompose(e, new THREE.Quaternion(), s); if (s.x > 0.55) colliders.push({ x: e.x, z: e.z, r: 1.25 * s.x }); });
   rocks.push(P('Rock_Medium_2', CLEARING.x - 3, CLEARING.y + 5.5, 0.55, { dy: -0.1 }));
+  // every rock is solid, sized from its model: the circle hugs the rock's footprint, and its top is ground you can
+  // jump onto (anything up to ~1 m; taller rocks act as walls)
+  const rockSize = {};
+  for (const n of ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3']) {
+    const box = new THREE.Box3(); for (const p of parts(n)) { p.geometry.computeBoundingBox(); box.union(p.geometry.boundingBox); }
+    rockSize[n] = { half: ((box.max.x - box.min.x) + (box.max.z - box.min.z)) / 4, height: box.max.y };
+  }
+  rocks.forEach((r) => {
+    const e = new THREE.Vector3(), s = new THREE.Vector3(); r.matrix.decompose(e, new THREE.Quaternion(), s);
+    const size = rockSize[r.name]; if (!size) return;
+    const rad = 0.85 * size.half * s.x, top = e.y + size.height * s.x * 0.9;   // a little under the peak: rocks are rounded
+    colliders.push({ x: e.x, z: e.z, r: rad, top }); solids.push({ x: e.x, z: e.z, r: rad * 0.95, top });
+  });
   group.add(instanced(rocks, { castShadow: true }));
 
   // ---- fallen logs (code-built, bark texture) with shelf fungus ----
   const bark = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/nature/Bark_NormalTree.webp`); bark.colorSpace = THREE.SRGBColorSpace; bark.wrapS = bark.wrapT = THREE.RepeatWrapping; bark.repeat.set(2, 2);
   const logMats = [new THREE.MeshStandardMaterial({ map: bark, color: '#9a8a7a', roughness: 0.95 }), new THREE.MeshStandardMaterial({ color: '#b8935f', roughness: 0.9 }), new THREE.MeshStandardMaterial({ color: '#b8935f', roughness: 0.9 })];
-  const fungus = [];
+  const fungus = [], logs = [];
   for (const [u, side, len, rad] of [[0.14, -5, 4.5, 0.42], [0.36, 5.5, 3.6, 0.36], [0.52, -6, 5, 0.48], [0.69, 5, 4, 0.4], [0.9, -5.5, 3.4, 0.34], [0.22, 7.5, 4.2, 0.45], [0.78, -7, 3.8, 0.38]]) {
     const c = pathAt(u, side), rot = R() * Math.PI, log = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 1.08, len, 14, 1), logMats);
     log.rotation.set(0, rot, Math.PI / 2, 'YXZ'); log.position.set(c.x, heightAt(c.x, c.y) + rad * 0.8, c.y); log.castShadow = log.receiveShadow = true; group.add(log);
     const ax = Math.cos(rot), az = -Math.sin(rot);
-    for (const k of [-0.33, 0, 0.33]) colliders.push({ x: c.x + ax * len * k, z: c.y + az * len * k, r: rad + 0.25 });
+    const cy = heightAt(c.x, c.y) + rad * 0.8; logs.push({ x: c.x, z: c.y, ax, az, half: len / 2, rad, cy });
+    for (const k of [-0.33, 0, 0.33]) colliders.push({ x: c.x + ax * len * k, z: c.y + az * len * k, r: rad + 0.25, top: cy + rad });   // low: can be jumped over
     for (const k of [-0.25, 0.2]) { const fx = c.x + ax * len * k, fz = c.y + az * len * k;
       fungus.push({ name: 'Mushroom_Laetiporus', matrix: matrixFrom(fx - az * rad * 0.9, heightAt(fx, fz) + rad * 0.9, fz + ax * rad * 0.9, rot + Math.PI / 2, 0.38) }); }
   }
@@ -151,7 +172,30 @@ export function buildWorld() {
     return null;
   };
   const inWater = (x, z) => distToStream(x, z) < 1.75 && !onStone(x, z);
-  const groundAt = (x, z) => (onStone(x, z) && distToStream(x, z) < 2.3 ? Math.max(heightAt(x, z), WATER_Y + 0.17) : heightAt(x, z));
+  const groundAt = (x, z) => {
+    let g = onStone(x, z) && distToStream(x, z) < 2.3 ? Math.max(heightAt(x, z), WATER_Y + 0.17) : heightAt(x, z);
+    for (const s of solids) if ((x - s.x) ** 2 + (z - s.z) ** 2 < s.r * s.r) g = Math.max(g, s.top);   // standing on a rock
+    for (const l of logs) {   // the top of a fallen log is ground you can land on and walk along
+      const dx = x - l.x, dz = z - l.z, along = dx * l.ax + dz * l.az, lat = dz * l.ax - dx * l.az;
+      if (Math.abs(along) <= l.half && Math.abs(lat) < l.rad * 0.9) g = Math.max(g, l.cy + Math.sqrt(l.rad * l.rad - lat * lat));
+    }
+    return g;
+  };
 
-  return { group, colliders, canopies, darkSpots, glowGroups, glowCount, lanternSpots, orbSpots, stones, blocked, inWater, onStone, groundAt, treeCount: trees.length, crossU };
+  // a second, denser layer of grass from its own random stream (so it doesn't reshuffle the rest of the forest);
+  // thick along the path edges and in the clearing, thinning out into the trees. Phones get fewer blades.
+  const G = rng(31), dense = matchMedia('(pointer: coarse)').matches ? 1800 : 5200;
+  for (let n = 0; n < dense * 30 && grass.length < 650 + dense; n++) {
+    const x = (G() * 2 - 1) * (HALF - 1), z = (G() * 2 - 1) * (HALF - 1), d = pathDist(x, z), r = G(), s = 0.3 + G() * 0.4;
+    if (d < 1.7 || !dry(x, z) || r > (d < 5 ? 1 : d < 10 ? 0.55 : 0.22) || blocked(x, z, 0.35) || glowGroups.some((g) => (g.x - x) ** 2 + (g.z - z) ** 2 < g.r * g.r)) continue;
+    // mostly the short grasses, so it reads as a lawn rather than a hedge and never hides her
+    grass.push({ name: GRASS[r < 0.35 ? 0 : r < 0.7 ? 2 : r < 0.85 ? 1 : 3], matrix: matrixFrom(x, heightAt(x, z), z, G() * 6.28, s, 0, 0) });
+  }
+  group.add(instanced(grass, { materialFor: (m) => addSway(m, 0.09, 0.1, 0.2, 0.75) }));
+  // foliage density (0..1) for the rustle when she walks through plants: a 1 m grid of weighted stems
+  const fol = new Map(), cell = (x, z) => Math.floor(x) * 4096 + Math.floor(z);
+  const addFol = (list, wgt) => { const v = new THREE.Vector3(); for (const it of list) { v.setFromMatrixPosition(it.matrix); const k = cell(v.x, v.z); fol.set(k, (fol.get(k) || 0) + wgt); } };
+  addFol(grass, 0.35); addFol(flowers, 0.3); addFol(plants, 0.6); addFol(bushes, 1.5);
+  const foliageAt = (x, z) => { let s = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) s += (fol.get(cell(x + i * 0.6, z + j * 0.6)) || 0) * (i || j ? 0.5 : 1); return Math.min(1, s / 2.2); };
+  return { group, colliders, canopies, darkSpots, glowGroups, glowCount, lanternSpots, orbSpots, stones, blocked, inWater, onStone, groundAt, foliageAt, treeCount: trees.length, crossU };
 }

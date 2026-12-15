@@ -47,6 +47,7 @@ export function install(audio) {
 
   // ---- state ----
   let P = { x: 0, y: 0, z: 30, speed: 0 }, C = { x: 0, z: 35 }, S = { x: 0, z: 0, dist: 30 }, started = false;
+  let G = null;   // gust strength sent by the game (tick.gust), null in offline renders
   let dark = false, mix = 0, lastCtl = t0, nextCtl = t0, finaleT = -1e9;
   const st = { g: 0, fin: 0, near: 0 };   // control-rate values shared with the per-tick schedulers
 
@@ -284,7 +285,9 @@ export function install(audio) {
     if (T >= nextGust) { const amp = rr(0.4, 1) * (1 - 0.4 * mix), rise = rr(1.5, 3.5), hold = rr(0.3, 2), fall = rr(2.5, 5.5);
       gusts.push({ t: T, rise, hold, len: rise + hold + fall, amp, side: rr(-1, 1) }); nextGust = T + rr(5, 13) * (1 + 0.5 * mix); }
     while (gusts.length && T - gusts[0].t > gusts[0].len) gusts.shift();
-    const [g, side] = gustAt(T), base = 0.55 + 0.2 * wander(T, 1), w = base * (1 - 0.3 * mix) + 0.75 * g;
+    let [g, side] = gustAt(T);
+    if (G !== null) { g = G * (1 - 0.4 * mix); side = 0.7 * wander(T * 0.3, 12); }   // the game's visible gusts (wind.js) when it sends them
+    const base = 0.55 + 0.2 * wander(T, 1), w = base * (1 - 0.3 * mix) + 0.75 * g;
     wind.forEach((c, i) => {
       const sgn = i ? 1 : -1, lean = 1 + 0.35 * sgn * side + 0.12 * wander(T * 1.9, 3 + i);
       to(c.g.gain, LV.wind * (0.45 + 0.55 * w) * lean * (1 - 0.25 * mix), T, 0.25);
@@ -411,6 +414,7 @@ export function install(audio) {
     if (e.player) P = e.player;
     if (e.cam) C = e.cam;
     if (e.stream) S = e.stream;
+    G = typeof e.gust === 'number' ? e.gust : null;
     if ((e.mode === 'dark') !== dark && (e.mode === 'dark' || e.mode === 'dusk')) setMode(e.mode);
     if (!started) { started = true; insects.forEach(place); }
     if (now >= nextCtl) { control(now); nextCtl = now + CTL - 1e-4; }
