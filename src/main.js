@@ -111,7 +111,7 @@ async function start() {
 
   window.__game = {
     renderer, scene, camera, composer, player: player.root, mixer: player.mixer, orbs: orbs.orbs,
-    collected: () => orbs.collected, teleport: (x, z) => player.teleport(x, z),
+    collected: () => orbs.collected, teleport: (x, z) => player.teleport(x, z), world, stepFrom: player.stepFrom,
     pathPoints: pathCurve.getSpacedPoints(40).map((v) => [v.x, v.z]),
     info: { trees: world.treeCount, glowingMushrooms: world.glowCount }, ready: true,
     audio, get mode() { return modes.mode; }, setMode: (m) => modes.setMode(m), sun: () => modes.state(), throwLight: (x, z) => modes.throwAt(x, z),

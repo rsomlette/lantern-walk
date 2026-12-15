@@ -95,11 +95,14 @@ export function createModes(ctx) {
     return true;
   }
   // a short, still click/tap on the canvas throws at that spot (a drag orbits the camera; a second finger cancels it)
-  let down = null, fingers = 0;
-  dom.addEventListener('pointerdown', (e) => { fingers++; down = fingers === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
-  window.addEventListener('pointercancel', () => { fingers = Math.max(0, fingers - 1); down = null; });
+  let down = null; const held = new Set();   // pointers currently down on the canvas
+  dom.addEventListener('pointerdown', (e) => { held.add(e.pointerId); down = held.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+  const lift = (e) => held.delete(e.pointerId);
+  dom.addEventListener('lostpointercapture', lift);
+  window.addEventListener('pointercancel', (e) => { lift(e); down = null; });
+  window.addEventListener('blur', () => { held.clear(); down = null; });
   window.addEventListener('pointerup', (e) => {
-    if (e.target === dom) fingers = Math.max(0, fingers - 1);
+    lift(e);
     if (!down || e.button !== 0) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null;
     if (moved < 6 && dt < 350 && mode === 'dark') { groundHit(e.clientX, e.clientY, Q); throwAt(Q.x, Q.z); }
   });

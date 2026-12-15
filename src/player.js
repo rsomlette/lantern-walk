@@ -44,9 +44,13 @@ export function createPlayer(gltf, world, camera, dom, fx) {
   const spread = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   dom.addEventListener('pointerdown', (e) => { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); dom.setPointerCapture?.(e.pointerId); dragging = true; if (ptrs.size === 2) pinch0 = spread(); });
   const endPtr = (e) => { ptrs.delete(e.pointerId); dragging = ptrs.size > 0; if (ptrs.size === 2) pinch0 = spread(); };
-  dom.addEventListener('pointerup', endPtr); dom.addEventListener('pointercancel', endPtr);
+  dom.addEventListener('pointerup', endPtr); dom.addEventListener('pointercancel', endPtr); dom.addEventListener('lostpointercapture', endPtr);
+  dom.addEventListener('contextmenu', (e) => e.preventDefault());   // right-drag orbits too, without the browser menu
+  window.addEventListener('blur', () => { ptrs.clear(); dragging = false; });
   dom.addEventListener('pointermove', (e) => {
-    const q = ptrs.get(e.pointerId); if (!q) return; const dx = e.clientX - q.x, dy = e.clientY - q.y; q.x = e.clientX; q.y = e.clientY;
+    const q = ptrs.get(e.pointerId); if (!q) return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) { endPtr(e); return; }   // missed the release (e.g. outside the window)
+    const dx = e.clientX - q.x, dy = e.clientY - q.y; q.x = e.clientX; q.y = e.clientY;
     if (ptrs.size === 1) { const s = e.pointerType === 'touch' ? 0.008 : 0.006; yaw -= dx * s; pitch = THREE.MathUtils.clamp(pitch + dy * s * 0.7, 0.06, 1.2); lastDrag = clock; }
     else if (ptrs.size === 2) { const d = spread(); if (pinch0 > 0 && d > 0) dist = THREE.MathUtils.clamp(dist * pinch0 / d, 3, 12); pinch0 = d; lastDrag = clock; }
   });
@@ -79,6 +83,23 @@ export function createPlayer(gltf, world, camera, dom, fx) {
     return [THREE.MathUtils.clamp(x, -37, 37), THREE.MathUtils.clamp(z, -38, 37)];
   }
 
+  // One movement step with sliding: try the step as asked; if water or an obstacle stops it (or leaves under a quarter
+  // of it), try it turned 20°, 40° … 100° to either side, shortened by the cosine (at least to 30%), and take the first that gets somewhere.
+  // So pushing at the bank glides along it, and walking into a trunk slides round it, instead of walking in place.
+  const SLIDE = [0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4, 1.57, -1.57, 1.75, -1.75];   // up to 100°: along a bank you're pressed against
+  function attempt(x, z, sx, sz) {
+    let nx = x + sx, nz = z + sz; if (world.inWater(nx, nz)) return null;
+    [nx, nz] = collide(nx, nz); if (world.inWater(nx, nz)) return null;
+    return ((nx - x) * sx + (nz - z) * sz) >= 0.25 * (sx * sx + sz * sz) ? [nx, nz] : null;
+  }
+  function stepFrom(x, z, sx, sz) {
+    if (sx * sx + sz * sz < 1e-12) return [x, z];
+    const r = attempt(x, z, sx, sz); if (r) return r;
+    for (const a of SLIDE) { const c = Math.cos(a), s = Math.sin(a), k = Math.max(c, 0.3), t = attempt(x, z, (sx * c - sz * s) * k, (sx * s + sz * c) * k); if (t) return t; }
+    return [x, z];
+  }
+  api.stepFrom = stepFrom;   // exposed for movement tests
+
   api.update = (dt) => {
     clock += dt; busy = Math.max(0, busy - dt);
     // movement relative to the camera
@@ -89,10 +110,7 @@ export function createPlayer(gltf, world, camera, dom, fx) {
     if ((ix || iz) && busy <= 0) { const sy = Math.sin(yaw), cy = Math.cos(yaw); dir.set(-sy * iz + cy * ix, 0, -cy * iz - sy * ix).normalize(); }
     const speed = keys.run || stick > 0.85 ? RUN : WALK; const k = 1 - Math.exp(-dt * 10);
     vel.x += (dir.x * speed - vel.x) * k; vel.z += (dir.z * speed - vel.z) * k;
-    let nx = pos.x + vel.x * dt, nz = pos.z + vel.z * dt;
-    if (world.inWater(nx, nz)) { if (!world.inWater(nx, pos.z)) nz = pos.z; else if (!world.inWater(pos.x, nz)) nx = pos.x; else { nx = pos.x; nz = pos.z; } }
-    [nx, nz] = collide(nx, nz); if (world.inWater(nx, nz)) { nx = pos.x; nz = pos.z; }
-    pos.x = nx; pos.z = nz;
+    [pos.x, pos.z] = stepFrom(pos.x, pos.z, vel.x * dt, vel.z * dt);
     const hspeed = Math.hypot(vel.x, vel.z);
     if (dir.lengthSq() > 0) { const want = Math.atan2(dir.x, dir.z); let d = want - facing; d = Math.atan2(Math.sin(d), Math.cos(d)); facing += d * Math.min(1, dt * 12); }
     root.rotation.y = facing;
