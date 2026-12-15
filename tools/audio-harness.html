@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><title>audio harness</title>
+<script type="module">
+window.render = async ({ mods, scenario, seconds, sr = 44100 }) => {
+  const { createAudio } = await import('/src/audio/engine.js'); const { createBus } = await import('/src/events.js');
+  const sc = (await import(`/src/audio/${scenario}.js?v=${Date.now()}`)).demo();
+  const dur = seconds || sc.duration;
+  const ctx = new OfflineAudioContext(2, Math.ceil(sr * dur), sr), bus = createBus(), audio = createAudio({ ctx, bus });
+  const log = []; const origWarn = console.warn; console.warn = (...a) => { log.push(a.join(' ')); origWarn(...a); };
+  for (const m of mods) (await import(`/src/audio/${m}.js?v=${Date.now()}`)).install(audio);
+  const q = 128 / sr, groups = new Map();
+  const add = (t, e) => { const tq = Math.max(q, Math.round(t / q) * q); const k = tq.toFixed(6); if (!groups.has(k)) groups.set(k, { t: tq, ev: [] }); groups.get(k).ev.push(e); };
+  for (const [t, ev, data] of sc.timeline) if (t < dur) add(t, [ev, data]);
+  for (let t = 0; t < dur - q; t += 0.05) add(t, ['tick', null]);
+  const counts = {};
+  for (const g of groups.values()) ctx.suspend(g.t).then(() => {
+    for (const [ev, data] of g.ev) {
+      let d = data;
+      if (ev === 'tick') { d = sc.tick(g.t); if (!d) continue; if (d.cam) { const f = d.camFwd || [0, -0.3, -1]; audio.setListener(d.cam.x, d.cam.y, d.cam.z, ...f); } }
+      counts[ev] = (counts[ev] || 0) + 1;
+      try { bus.emit(ev, d); } catch (e) { log.push(`${ev}: ${e.message}`); }
+    }
+    ctx.resume();
+  });
+  const buf = await ctx.startRendering();
+  const L = buf.getChannelData(0), R = buf.getChannelData(1), n = L.length;
+  // stats per 0.5 s window: rms dB, peak, zero-crossing rate (brightness proxy)
+  const win = Math.floor(sr / 2), windows = []; let peak = 0, clip = 0, sumsq = 0;
+  for (let w = 0; w < n; w += win) {
+    let s = 0, p = 0, z = 0;
+    for (let i = w; i < Math.min(n, w + win); i++) { const v = (L[i] + R[i]) / 2; s += v * v; p = Math.max(p, Math.abs(L[i]), Math.abs(R[i])); if (i > w && (v > 0) !== ((L[i - 1] + R[i - 1]) / 2 > 0)) z++; }
+    const len = Math.min(n, w + win) - w; windows.push({ t: +(w / sr).toFixed(1), rmsDb: +(10 * Math.log10(s / len + 1e-12)).toFixed(1), peakDb: +(20 * Math.log10(p + 1e-12)).toFixed(1), zcr: Math.round(z / (len / sr)) });
+  }
+  for (let i = 0; i < n; i++) { const a = Math.max(Math.abs(L[i]), Math.abs(R[i])); peak = Math.max(peak, a); if (a >= 0.999) clip++; sumsq += (L[i] * L[i] + R[i] * R[i]) / 2; }
+  let corr = 0, el = 0, er = 0; for (let i = 0; i < n; i += 7) { corr += L[i] * R[i]; el += L[i] * L[i]; er += R[i] * R[i]; }
+  // 16-bit wav
+  const out = new DataView(new ArrayBuffer(44 + n * 4)); const ws = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, 'RIFF'); out.setUint32(4, 36 + n * 4, true); ws(8, 'WAVE'); ws(12, 'fmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 2, true);
+  out.setUint32(24, sr, true); out.setUint32(28, sr * 4, true); out.setUint16(32, 4, true); out.setUint16(34, 16, true); ws(36, 'data'); out.setUint32(40, n * 4, true);
+  for (let i = 0; i < n; i++) { out.setInt16(44 + i * 4, Math.max(-1, Math.min(1, L[i])) * 32767, true); out.setInt16(46 + i * 4, Math.max(-1, Math.min(1, R[i])) * 32767, true); }
+  const bytes = new Uint8Array(out.buffer); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return { wav: btoa(bin), stats: { seconds: dur, peakDb: +(20 * Math.log10(peak + 1e-12)).toFixed(1), rmsDb: +(10 * Math.log10(sumsq / n + 1e-12)).toFixed(1),
+    clippedSamples: clip, stereoCorrelation: +(corr / Math.sqrt(el * er + 1e-12)).toFixed(2), events: counts, warnings: log.slice(0, 10), windows } };
+};
+window.ready = true;
+</script>
