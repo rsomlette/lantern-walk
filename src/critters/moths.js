@@ -34,7 +34,7 @@ export function createMoths({ scene, points, count }) {
   const tmp = new THREE.Vector3(), staff = new THREE.Vector3();
   let assignT = 0;
   function update(t, dt, ctx) {
-    pts.material.uniforms.uTime.value = t;
+    pts.material.uniforms.uTime.value = t; pts.visible = !ctx.day;   // moths are night things
     // every half second, send moths to the nearest light: lit lanterns, and in Pitch Black the staff and the suns
     if ((assignT -= dt) <= 0) {
       assignT = 0.5;

@@ -4,6 +4,11 @@ import { loadModels, loadHero, downloadProgress, wind } from './assets.js';
 import { initialHero, setupHeroes } from './heroes.js';
 import { buildTerrain, buildWater, pathCurve, initTerrain } from './terrain.js';
 import { classic } from './map/classic.js';
+import { generateMap, randomSeed } from './map/generate.js';
+import { placeWorld } from './map/place.js';
+import { setupForestUI } from './forest.js';
+import { createScore } from './score.js';
+import { createWeather, WEATHERS, WEATHER_LABEL } from './weather.js';
 import { buildWorld, glowUniforms } from './world.js';
 import { FOG, buildSky, skyEnvMap, buildLights, buildLanterns, buildPointLights, buildPools, lightTime } from './lighting.js';
 import { buildFireflies, buildMist, buildSparks, buildDust } from './fx.js';
@@ -52,11 +57,17 @@ async function start() {
   const hero = initialHero();
   const [, mageGltf] = await Promise.all([loadModels(MODELS), loadHero(hero)]);
   downloading = false; ui.progress(0.86, 'growing the forest'); await frame();
-  const layout = classic; initTerrain(layout);
-  const world = buildWorld();
+  // the forest: ?seed=… (any text) or a fresh random one each visit; ?seed=classic is the hand-made wood
+  const q0 = new URLSearchParams(location.search), dense = matchMedia('(pointer: coarse)').matches ? 1800 : 5200;
+  let seed = q0.get('seed'), map;
+  if (!seed) { seed = randomSeed(); q0.set('seed', seed); history.replaceState(null, '', `${location.pathname}?${q0}`); }
+  if (/^(classic|old)$/i.test(seed)) { initTerrain(classic); map = { layout: classic, placement: placeWorld({ dense }) }; }
+  else { map = generateMap(seed, { dense }); if (map.failed) { console.warn(`seed ${seed}: no playable draft, using the old wood`, map.report.errors); initTerrain(classic); map = { layout: classic, placement: placeWorld({ dense }) }; } }
+  const layout = map.layout;
+  const world = buildWorld(map.placement);
   ui.progress(0.91, 'lighting the lanterns'); await frame();
   scene.add(buildTerrain(world.darkSpots), world.group);
-  const sky = buildSky(); scene.add(sky);
+  const sky = buildSky([layout.clearing[0] - layout.start[0], layout.clearing[1] - layout.start[1]]); scene.add(sky);
   scene.add(buildWater(skyEnvMap(renderer)));
   const water = scene.getObjectByName('stream');
   const lights = buildLights(scene);
@@ -81,10 +92,15 @@ async function start() {
   const windMotes = buildWindMotes(isTouch() ? { motes: 450, leaves: 40 } : {}); scene.add(windMotes);
 
   const player = createPlayer(mageGltf, world, camera, renderer.domElement, fx);
-  scene.add(player.root); player.teleport(...layout.start);
+  scene.add(player.root);
+  const p0 = pathCurve.getPointAt(0.03), heading = Math.atan2(p0.x - layout.start[0], p0.z - layout.start[1]);   // face down the path
+  player.reset(...layout.start, heading);
   const orbs = buildOrbs(world.orbSpots, world, pools, orbOffset); scene.add(orbs.group);
   const post = buildPost(renderer, scene, camera, { dof: !isTouch() }), { composer } = post;
-  const modes = createModes({ scene, camera, dom: renderer.domElement, player, world, lights, points, lanterns, pools, poolInfo, sky, water, fx, glowUniforms, post, ui });
+  const refreshEnv = () => { const old = water.material.envMap; water.material.envMap = skyEnvMap(renderer, sky); if (old !== water.material.envMap) old?.dispose?.(); };   // reflections follow the sky
+  const modes = createModes({ refreshEnv, scene, camera, dom: renderer.domElement, player, world, lights, points, lanterns, pools, poolInfo, sky, water, fx, glowUniforms, post, ui });
+  const wq = new URLSearchParams(location.search).get('weather');
+  const weather = createWeather({ scene, camera, modes, lights, sky, fx, water, terrain: scene.getObjectByName('terrain').parent, initial: WEATHERS.includes(wq) ? wq : layout.weather, touch: isTouch() });
 
   let desktop = { paused: false, start() {} };
   // ---- sound: one AudioContext, unlocked by the first click/key; M mutes ----
@@ -98,11 +114,11 @@ async function start() {
   let peek = null;
   const fwd = new THREE.Vector3(), tick = { player: {}, cam: {}, stream: {} };
 
-  let flareT = -1, runT = 0, endT = -1;   // runT: time played this run (not while paused); endT: time since the finale
+  let flareT = -1, score = null;
   orbs.onCollect = (n, o) => {
     ui.setCount(n); bus.emit('orb', { n, total: orbs.orbs.length, x: o.position.x, y: o.position.y, z: o.position.z });
     if (n === orbs.orbs.length) bus.emit('finale', { x: player.root.position.x, y: player.root.position.y, z: player.root.position.z });
-    if (n === orbs.orbs.length) { player.cheer(); flareT = 0; endT = 0; ui.finale();
+    if (n === orbs.orbs.length) { player.cheer(); flareT = 0; ui.finale();
       world.glowGroups.filter((g) => g.ring).forEach((g, i) => setTimeout(() => fx.sparks.userData.burst(new THREE.Vector3(g.x, player.root.position.y + 1.2, g.z), 24, g.color), i * 90)); }
   };
 
@@ -117,19 +133,15 @@ async function start() {
     if (desktop.paused) { clock.getDelta(); return; }   // paused: nothing moves; the canvas keeps the last frame
     const dt = Math.min(clock.getDelta(), 0.05); t += dt;
     wind.uniforms.uTime.value = t; glowUniforms.uTime.value = t; lightTime.value = t;
-    player.update(dt); modes.update(t, dt); interactions.update(t, dt); critters.update(t, dt);
+    player.update(dt); modes.update(t, dt); weather.update(dt); interactions.update(t, dt); critters.update(t, dt);
     if (post.dof) post.dof.target.set(player.root.position.x, player.root.position.y + 1.0, player.root.position.z);
     camera.getWorldDirection(fwd); audio.setListener(camera.position.x, camera.position.y, camera.position.z, fwd.x, fwd.y, fwd.z);
     { const pp = player.root.position, ns = nearestStream(pp.x, pp.z);
       Object.assign(tick.player, { x: pp.x, y: pp.y, z: pp.z, speed: player.speed, grounded: player.grounded }); Object.assign(tick.cam, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
-      Object.assign(tick.stream, { x: ns.x, z: ns.z, dist: ns.dist, tx: ns.tx, tz: ns.tz }); tick.gust = gustAt(pp.x, pp.z, t); tick.t = t; tick.dt = dt; tick.mode = modes.mode; tick.collected = orbs.collected; bus.emit('tick', tick); }
+      Object.assign(tick.stream, { x: ns.x, z: ns.z, dist: ns.dist, tx: ns.tx, tz: ns.tz }); tick.gust = gustAt(pp.x, pp.z, t); tick.rain = weather.rain; tick.t = t; tick.dt = dt; tick.mode = modes.mode; tick.collected = orbs.collected; bus.emit('tick', tick); }
     orbs.update(t, dt, player, fx.sparks);
     lights.update(player.root.position, camera);
-    runT += dt;
-    if (endT >= 0 && (endT += dt) > 5) {   // a few seconds after the finale: the end card
-      endT = -1; ui.hideFinale(); const s = Math.round(runT);
-      desktop.end(`all ${orbs.orbs.length} orbs in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
-    }
+    score?.update(dt);
     if (flareT >= 0) { flareT += dt; const k = flareT < 0.4 ? flareT / 0.4 : flareT < 3 ? 1 : Math.max(0, 1 - (flareT - 3) / 1.2); glowUniforms.uBoostRing.value = 1 + k; points.flare = 1 + k; if (flareT > 4.2) flareT = -1; }
     points.update(t); lanterns.userData.update(t); water.userData.update(t);
     fx.mist.userData.update(t, camera); fx.sparks.userData.update(dt); fx.dust.userData.update(dt); windMotes.userData.update(t, dt, player.root.position);
@@ -141,28 +153,31 @@ async function start() {
   window.__game = { tickGust: () => tick.gust ?? null, critters: () => critters.debug(), spawnFox: (x, z, h) => critters.spawnFox(x, z, h), setView: (y, p) => player.setView(y, p), peek: (f, t) => { peek = f ? { from: new THREE.Vector3(...f), to: new THREE.Vector3(...t) } : null; },
     renderer, scene, camera, composer, player: player.root, get mixer() { return player.mixer; }, hero: () => heroes.current, chooseHero: (n) => heroes.choose(n), orbs: orbs.orbs,
     collected: () => orbs.collected, teleport: (x, z) => player.teleport(x, z), world, stepFrom: player.stepFrom,
-    layout,
+    layout, mapReport: map.report || null, stars: () => score.stars, weather,
+    streamLine: () => { const out = []; for (let s = 0; s <= streamLength(); s += 2) { const p = streamAt(s); out.push([+p.x.toFixed(2), +p.z.toFixed(2)]); } return out; },   // for the grader
     pathPoints: pathCurve.getSpacedPoints(40).map((v) => [v.x, v.z]),
     info: { trees: world.treeCount, glowingMushrooms: world.glowCount }, ready: true,
-    audio, get mode() { return modes.mode; }, setMode: (m) => modes.setMode(m), sun: () => modes.state(), throwLight: (x, z) => modes.throwAt(x, z),
+    audio, get mode() { return modes.mode; }, get time() { return modes.time; }, setMode: (m) => modes.setMode(m), sun: () => modes.state(), throwLight: (x, z) => modes.throwAt(x, z),
   };
   setupTouch({ player, modes });
   desktop = setupDesktop({ dom: renderer.domElement, player, modes, audio, ui });
   // restart: everything back to the start of the walk, same mode and character, no reload
   desktop.onRestart = () => {
-    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); player.reset(...layout.start);
-    flareT = -1; endT = -1; runT = 0; glowUniforms.uBoostRing.value = 1; points.flare = 1;
+    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); player.reset(...layout.start, heading);
+    flareT = -1; score.reset(); glowUniforms.uBoostRing.value = 1; points.flare = 1;
     bus.emit('restart', {});
   };
   setupGamepad({ player, modes, desktop, ui, unlock, audio });
   const heroes = setupHeroes({ player, ui, hero, gltf: mageGltf });
+  score = createScore({ layout, player, orbs, modes, ui, desktop }); ui.setLamps(0, world.lanternSpots.length);
+  setupForestUI({ layout, seed: layout === classic ? 'classic' : seed, hero: () => heroes.current, weather });
   ui.progress(0.96, 'waking the fireflies'); await frame();
   await renderer.compileAsync(scene, camera).catch(() => {});   // compile shaders now, not as a freeze on the first frame
   await frame(); await frame();                                  // the first real frames (post-processing compiles here)
   ui.ready();
-  // ?mode=dusk|dark skips the title menu (used by the automated tests)
-  const q = new URLSearchParams(location.search).get('mode');
-  if (q === 'dusk' || q === 'dark') { modes.setMode(q); desktop.start(); runT = 0; }
-  else { player.locked = true; ui.chooseMode().then((m) => { modes.setMode(m); player.locked = false; desktop.start(); runT = 0; }); }
+  // ?mode=dawn|day|dusk|dark (or night) skips the title menu (used by the automated tests)
+  const q = new URLSearchParams(location.search).get('mode') || new URLSearchParams(location.search).get('time');
+  if (['dawn', 'day', 'dusk', 'dark', 'night'].includes(q)) { modes.setMode(q); desktop.start(); score.reset(); }
+  else { player.locked = true; ui.chooseMode().then((m) => { modes.setMode(m); player.locked = false; desktop.start(); score.reset(); }); }
 }
 start().catch((e) => { console.error(e); document.getElementById('loading').textContent = 'failed to load: ' + e.message; });

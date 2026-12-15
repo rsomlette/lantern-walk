@@ -14,10 +14,10 @@ export function createCritters({ scene, world, player, camera, modes, fx, points
   const moths = createMoths({ scene, points });
   const owl = createOwl({ scene, world });
   const fox = createFox({ scene, world });
-  const ctx = { player, world, camera, dark: false, suns: () => modes.state().suns };
+  const ctx = { player, world, camera, dark: false, day: false, suns: () => modes.state().suns };   // day: broad daylight (no moths, the owl sleeps)
   return {
     update(t, dt) {
-      ctx.dark = modes.mode === 'dark';
+      ctx.dark = modes.mode === 'dark'; ctx.day = modes.time === 'day';
       rabbits.update(t, dt, ctx); frogs.update(t, dt, ctx); moths.update(t, dt, ctx); owl.update(t, dt, ctx); fox.update(t, dt, ctx);
     },
     resize: moths.resize,

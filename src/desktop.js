@@ -43,16 +43,16 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
 
   // ---- pause menu ----
   function refresh() {
-    for (const b of menu.querySelectorAll('[data-mode]')) b.classList.toggle('current', b.dataset.mode === modes.mode);
+    for (const b of menu.querySelectorAll('[data-mode]')) b.classList.toggle('current', b.dataset.mode === (modes.time === 'night' ? 'dark' : modes.time));
     soundBtn.querySelector('span').textContent = audio?.muted ? 'off' : 'on';
   }
   const title = menu.querySelector('h2'), resumeLabel = resumeBtn.innerHTML, restartLabel = $('restart').innerHTML;
-  function setEnded(on, text = '') {   // the end of the walk reuses this menu: "Play again" first, "Keep exploring" to stay
+  function setEnded(on, text = '', heading = 'The forest is awake ✨') {   // the end of the walk reuses this menu: "Play again" first, "Keep exploring" to stay
     state.ended = on; document.body.classList.toggle('ended', on);
-    title.textContent = on ? 'The forest is awake ✨' : 'Paused';
+    title.textContent = on ? heading : 'Paused';
     resumeBtn.innerHTML = on ? '▶&nbsp; Keep exploring' : resumeLabel;
     $('restart').innerHTML = on ? '↺&nbsp; Play again' : restartLabel; $('restart').toggleAttribute('data-default', on);
-    $('pause-end').textContent = text;
+    $('pause-end').innerHTML = text;   // our own markup (stars), never user input
   }
   function pause() {
     if (state.paused || !state.started) return;
@@ -62,9 +62,9 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     if (locked()) document.exitPointerLock();
   }
   // the end card: the same menu over the still-running forest (the finale music plays on); only she stands still
-  function showEnd(text) {
+  function showEnd(text, heading) {
     if (!state.started || state.paused || state.ended) return;
-    setEnded(true, text); player.locked = true; note.textContent = '';
+    setEnded(true, text, heading); player.locked = true; note.textContent = '';
     refresh(); menu.classList.add('show'); document.body.classList.add('paused');
     if (locked()) document.exitPointerLock();
   }
@@ -83,8 +83,7 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     if (!state.paused && !state.ended) return;
     if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); state.ended ? restartNow() : resume(); }
     if (e.code === 'KeyR') restartNow();
-    if (e.code === 'Digit1' || e.code === 'Numpad1') { modes.setMode('dusk'); refresh(); }
-    if (e.code === 'Digit2' || e.code === 'Numpad2') { modes.setMode('dark'); refresh(); }
+    { const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code); if (n) { modes.setMode(['dawn', 'day', 'dusk', 'dark'][n[1] - 1]); refresh(); } }
     if (e.code === 'KeyM') setTimeout(refresh, 0);   // main.js toggles the sound
   });
   resumeBtn.onclick = () => resume();

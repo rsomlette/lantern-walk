@@ -49,7 +49,7 @@ World units are metres; y is up; the camera is usually 4–7 m from the mage.
 |---|---|---|
 | `tick` | every frame in game (~60 Hz); every 0.05 s in renders | `{ t, dt, mode: 'dusk'|'dark', collected, player: {x, y, z, speed, grounded}, cam: {x, y, z}, stream: {x, z, dist, tx, tz} }`. `stream` = nearest point of the stream centre line to the player, `dist` in m, `(tx, tz)` = unit direction of the water there (the stream can run any way on generated maps) |
 | `world` | once, after the map is built (and again when a new map loads) | `{ clearing: {x, z}, start: {x, z} }`. Audio modules must take positions from here, never hard-code the map |
-| `mode` | when a mode is chosen | `{ mode: 'dusk' | 'dark' }` |
+| `mode` | when a mode or time of day is chosen | `{ mode: 'dusk' | 'dark', time: 'dawn' | 'day' | 'dusk' | 'night' }`. `mode` is the gameplay (night = 'dark'); `time` is the look: dawn and day play as 'dusk' |
 | `step` | each footfall (walk ≈ 3/s, run ≈ 3.8/s) | `{ run, speed, surface: 'ground' | 'stone', x, y, z }` |
 | `jump` | take-off | `{ x, y, z }` |
 | `land` | touch-down | `{ impact (m/s, ≈ 6 for a normal jump), surface, x, y, z }` |

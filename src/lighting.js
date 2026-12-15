@@ -8,14 +8,15 @@ export const FOG = new THREE.FogExp2('#2a2448', 0.028);
 const SKY = { zenith: new THREE.Color('#1a1440'), mid: new THREE.Color('#4a2a6a'), horizon: new THREE.Color('#e0806a'), fog: FOG.color };
 const time = { value: 0 };
 
-export function buildSky() {
+/** the sunset glows over the clearing: sunDir = direction from the start towards it */
+export function buildSky(sunDir = [0, -1]) {
   const g = new THREE.Group();
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { zen: { value: SKY.zenith }, mid: { value: SKY.mid }, hor: { value: SKY.horizon }, low: { value: SKY.fog } },
+    uniforms: { zen: { value: SKY.zenith }, mid: { value: SKY.mid }, hor: { value: SKY.horizon }, low: { value: SKY.fog }, sunDir: { value: new THREE.Vector2(...sunDir).normalize() } },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 zen, mid, hor, low; varying vec3 vDir;
-      void main(){ float y = vDir.y; float s = pow(max(0.0, dot(normalize(vDir.xz + 1e-4), vec2(0.0, -1.0))), 2.0);
+    fragmentShader: `uniform vec3 zen, mid, hor, low; uniform vec2 sunDir; varying vec3 vDir;
+      void main(){ float y = vDir.y; float s = pow(max(0.0, dot(normalize(vDir.xz + 1e-4), sunDir)), 2.0);
         vec3 h = mix(mid * 0.85, hor * 1.15, s * smoothstep(0.32, -0.02, y));
         vec3 c = mix(h, mid, smoothstep(0.02, 0.3, y)); c = mix(c, zen, smoothstep(0.22, 0.75, y));
         c = mix(low, c, smoothstep(-0.06, 0.02, y)); gl_FragColor = vec4(c, 1.0); }`,
@@ -39,8 +40,8 @@ export function buildSky() {
 }
 
 // environment map of the sky only, for the water's reflections
-export function skyEnvMap(renderer) {
-  const s = new THREE.Scene(); s.add(buildSky()); const pm = new THREE.PMREMGenerator(renderer);
+export function skyEnvMap(renderer, sky = null) {   // sky: the live sky, to reflect its current colours
+  const s = new THREE.Scene(); s.add(sky ? sky.clone() : buildSky()); const pm = new THREE.PMREMGenerator(renderer);
   const rt = pm.fromScene(s, 0.02); pm.dispose(); return rt.texture;
 }
 
@@ -52,10 +53,12 @@ export function buildLights(scene) {
   const hemi = new THREE.HemisphereLight('#5a4a9a', '#1d2a1a', 0.45); scene.add(hemi);
   const rim = new THREE.PointLight('#b9a8ff', 3.2, 5, 2); rim.name = 'rim'; scene.add(rim);
   // texel snapping in light space keeps the following shadow from shimmering
-  const rot = new THREE.Matrix4().lookAt(offset, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)), inv = rot.clone().invert();
+  const rot = new THREE.Matrix4().lookAt(offset, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)), inv = rot.clone().invert(), DIR0 = offset.clone();
   const texel = 50 / 2048, c = new THREE.Vector3(), toCam = new THREE.Vector3();
   return {
-    moon, hemi, rim,
+    moon, hemi, rim, defaultDir: DIR0.toArray(),
+    /** where the sun/moon light comes from (any length) */
+    setDir([x, y, z]) { offset.set(x, y, z).normalize().multiplyScalar(45); rot.lookAt(offset, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)); inv.copy(rot).invert(); },
     update(player, camera) {
       c.copy(player).applyMatrix4(inv); c.x = Math.round(c.x / texel) * texel; c.y = Math.round(c.y / texel) * texel; c.applyMatrix4(rot);
       moon.target.position.copy(c); moon.position.copy(c).add(offset);

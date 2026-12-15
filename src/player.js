@@ -74,7 +74,7 @@ export function createPlayer(gltf, world, camera, dom, fx) {
   const api = {
     root, staffLight, keys, get busy() { return busy; }, get mixer() { return mixer; }, get actions() { return actions; },
     setBody(g) { dress(g); },   // switch character (Mage / Witch)
-    reset(x, z) { api.teleport(x, z); busy = 0; facing = Math.PI; yaw = 0; pitch = 0.4; fadeTo('Idle', 0.1); },   // restart: back to the start, standing
+    reset(x, z, heading = Math.PI) { api.teleport(x, z); busy = 0; facing = heading; root.rotation.y = facing; yaw = heading + Math.PI; pitch = 0.4; fadeTo('Idle', 0.1); },   // to the start, facing `heading`, camera behind
     teleport(x, z) { pos.set(x, world.groundAt(x, z), z); vel.set(0, 0, 0); vy = 0; grounded = true; snapCam = true; },
     pickUp() { if (actions.PickUp) { fadeTo('PickUp', 0.12); busy = 0.75; } },
     cheer() { if (actions.Cheer) { fadeTo('Cheer', 0.25); busy = 3.2; } },

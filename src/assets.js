@@ -59,11 +59,7 @@ export function parts(name) {
   return out;
 }
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Euler();
-export function matrixFrom(x, y, z, rotY, scale, tiltX = 0, tiltZ = 0) {
-  _e.set(tiltX, rotY, tiltZ); _q.setFromEuler(_e); _s.setScalar(scale); _p.set(x, y, z);
-  return _m.compose(_p, _q, _s).clone();
-}
+export { matrixFrom } from './util.js';
 
 // placements: [{ name, matrix }]; returns a Group of InstancedMeshes
 export function instanced(placements, { castShadow = false, receiveShadow = true, materialFor = null } = {}) {
@@ -88,7 +84,7 @@ export function addSway(material, amount = 0.06, minY = 0.5, sheen = 0.2, push =
   if (material.userData.sway) return material;
   const m = material.clone(); m.userData.sway = true;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = wind.uniforms.uTime; sh.uniforms.uPlayer = wind.uniforms.uPlayer; sh.uniforms.uTrail = wind.uniforms.uTrail;
+    sh.uniforms.uWind = wind.uniforms.uWind; sh.uniforms.uTime = wind.uniforms.uTime; sh.uniforms.uPlayer = wind.uniforms.uPlayer; sh.uniforms.uTrail = wind.uniforms.uTrail;
     sh.vertexShader = 'uniform float uTime;\nuniform vec3 uPlayer, uTrail;\nvarying float vGust;\n' + GUST_GLSL + '\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
         vec3 wp = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; mat3 toLocal = inverse(mat3(instanceMatrix));

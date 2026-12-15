@@ -69,7 +69,7 @@ export function createOwl({ scene, world }) {
     if ((o.blinkIn -= dt) <= 0) { o.blink = 0.15; o.blinkIn = 2.5 + Math.random() * 5; }
     o.blink = Math.max(0, o.blink - dt); o.eyes.meshes.forEach((e) => (e.scale.y = o.blink > 0 ? 0.15 : 1));
     // hoot
-    if ((o.hootIn -= dt) <= 0) { o.hootIn = (ctx.dark ? 9 : 14) + Math.random() * 12; if (dist < 40) bus.emit('hoot', { x: p.x, y: p.y + 0.4, z: p.z }); o.head.position.z = 0.03; }
+    if ((o.hootIn -= dt) <= 0) { o.hootIn = (ctx.dark ? 9 : 14) + Math.random() * 12; if (dist < 40 && !ctx.day) bus.emit('hoot', { x: p.x, y: p.y + 0.4, z: p.z }); o.head.position.z = 0.03; }
     o.head.position.z *= 1 - Math.min(1, dt * 2);
     // startled: she's right below, or a sun lands next to it
     if (o.cooldown <= 0 && perches.length > 1) {

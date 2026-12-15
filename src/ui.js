@@ -23,6 +23,7 @@ export function createUI() {
     progress(p, label) { load.target = Math.max(load.target, p); if (label) $('load-label').textContent = label; },
     ready() { load.target = 1; load.done = true; },
     setCount(n, total = 10) { count.textContent = `${n} / ${total}`; counter.classList.remove('pop'); void counter.offsetWidth; counter.classList.add('pop'); setTimeout(() => counter.classList.remove('pop'), 260); },
+    setLamps(n, total) { const el = document.getElementById('lampcount'); if (el) el.textContent = `${n} / ${total}`; },
     finale() { msg.classList.add('show'); },
     hideFinale() { msg.classList.remove('show'); },
     reset(total = 10) { count.textContent = `0 / ${total}`; msg.classList.remove('show'); },
@@ -30,14 +31,15 @@ export function createUI() {
       charges.classList.toggle('on', m === 'dark'); },
     setCharges(n, progress, max) { const sb = document.querySelector('.tsun'); if (sb) sb.dataset.n = n; dots.forEach((d, i) => { d.style.display = i < max ? '' : 'none'; d.classList.toggle('full', i < n); d.style.setProperty('--fill', i === n ? progress.toFixed(3) : i < n ? 1 : 0); }); },
     deny() { charges.classList.remove('deny'); void charges.offsetWidth; charges.classList.add('deny'); },
-    toast(text) { toast.textContent = text; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), 1800); },
+    toast(text, ms = 1800) { toast.textContent = text; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), ms); },
     // title menu: resolves with the chosen mode
     chooseMode() {
       menu.classList.add('show'); document.body.classList.add('menu-open'); hint.style.opacity = '0';
       return new Promise((done) => {
         const pick = (m) => { removeEventListener('keydown', onKey); menu.classList.remove('show'); document.body.classList.remove('menu-open'); done(m); };
-        const onKey = (e) => { if (e.code === 'Digit1' || e.code === 'Numpad1') pick('dusk'); if (e.code === 'Digit2' || e.code === 'Numpad2') pick('dark'); };
-        $('dusk').onclick = () => pick('dusk'); $('dark').onclick = () => pick('dark'); addEventListener('keydown', onKey);
+        const order = ['dawn', 'day', 'dusk', 'dark'];   // keys 1–4; 'dark' is night
+        const onKey = (e) => { const k = /^(?:Digit|Numpad)([1-4])$/.exec(e.code); if (k) pick(order[k[1] - 1]); };
+        for (const id of order) $(id).onclick = () => pick(id); addEventListener('keydown', onKey);
       });
     },
   };

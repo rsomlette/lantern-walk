@@ -28,6 +28,15 @@ export function streamAt(s) {
   const [ax, az] = SP[lo], [bx, bz] = SP[hi], len = SL[hi] - SL[lo] || 1, k = (s - SL[lo]) / len;
   return { x: ax + (bx - ax) * k, z: az + (bz - az) * k, tx: (bx - ax) / len, tz: (bz - az) / len, s };
 }
+function streamDist(x, z) {   // distance only, no allocations (the terrain grid calls this ~58 000 times)
+  let best = 1e18;
+  for (let i = 0; i < SP.length - 1; i++) {
+    const a = SP[i], b = SP[i + 1], ax = a[0], az = a[1], vx = b[0] - ax, vz = b[1] - az, wx = x - ax, wz = z - az;
+    let t = (wx * vx + wz * vz) / (vx * vx + vz * vz || 1); t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = wx - vx * t, dz = wz - vz * t, d = dx * dx + dz * dz; if (d < best) best = d;
+  }
+  return Math.sqrt(best);
+}
 /** nearest point on the stream line: {x, z, dist, s, tx, tz} (exact; a few hundred segments) */
 export function nearestStream(x, z) {
   let best = 1e18, bi = 0, bt = 0;
@@ -68,13 +77,13 @@ export function initTerrain(L) {
   setStream(L.stream);
   H = new Float32Array(N * N); PD = new Float32Array(N * N); SD = new Float32Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = -HALF + i * CELL, z = -HALF + j * CELL; PD[j * N + i] = distToPath(x, z); SD[j * N + i] = nearestStream(x, z).dist;
+    const x = -HALF + i * CELL, z = -HALF + j * CELL; PD[j * N + i] = distToPath(x, z); SD[j * N + i] = streamDist(x, z);
   }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i; H[k] = rawHeight(-HALF + i * CELL, -HALF + j * CELL, PD[k], SD[k]); }
   HEIGHT_GRID = { data: H, n: N, cell: CELL };
   // the crossing: the point of the path closest to the water (generated maps cross exactly once)
-  const [u0, u1] = L.crossRange || [0.05, 0.95]; let cu = u0, cd = 1e9;
-  for (let u = u0; u < u1; u += 0.002) { const p = pathCurve.getPointAt(u), d = distToStream(p.x, p.z); if (d < cd) { cd = d; cu = u; } }
+  let cu = L.crossU ?? 0.05, cd = 1e9;
+  if (L.crossU == null) for (let u = 0.05; u < 0.95; u += 0.002) { const p = pathCurve.getPointAt(u), d = distToStream(p.x, p.z); if (d < cd) { cd = d; cu = u; } }
   const cp = pathCurve.getPointAt(cu); crossing = { u: cu, x: cp.x, z: cp.z, s: nearestStream(cp.x, cp.z).s };
 }
 function bilinear(A, x, z) {

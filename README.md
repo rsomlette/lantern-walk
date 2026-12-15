@@ -1,21 +1,39 @@
 # Lantern Walk
 
 A small 3D walk through a forest at dusk, in the browser. You play a little mage or witch who follows a lantern-lit path,
-crosses a stream on stepping stones and collects ten glowing orbs on the way to a clearing.
+crosses a stream on stepping stones and collects ten glowing gems and lights the lamp posts on the way to a clearing.
 
 **Play it: https://rsomlette.github.io/lantern-walk/**
 
-![Dusk mode on the left, Pitch Black mode on the right](docs/screenshot.jpg)
+![Dusk on the left, Night on the right](docs/screenshot.jpg)
 
-## Two ways to play
+## Time of day, weather and stars
 
-- **Dusk** is the calm version. Mushrooms glow, lanterns are lit and fireflies drift around.
-- **Pitch Black** turns the moon off. Your staff is the only light, and it casts real shadows as you walk. You can throw
-  little suns that light up the area for a few seconds. You start with none: each orb you collect gives you one, and
-  your staff holds more as you go. Walk up to a dark lantern, or land a sun next to it, and it lights up for good.
+Pick when you walk: **Dawn**, **Day**, **Dusk** or **Night**. The first three are calm walks in different light.
+**Night** has no moon: your staff is the only light, and it casts real shadows as you walk. You can throw little suns
+that light up the area for a few seconds. You start with none: each gem you collect gives you one, and your staff holds
+more as you go.
+
+Each forest also has its weather (clear, mist or rain, with wind to match), picked by its seed; the pause menu changes
+the time and the weather at any point. Rain comes in showers that swell and ease, and you can hear it.
+
+A walk earns up to three stars: ★ reach the clearing, ★ find all ten gems, ★ light all six lamp posts. The lamps start
+dark; walk up to one (or, at night, land a sun next to it) and it lights for good. Stand under the old tree in the
+clearing to end your walk and see your stars, or keep exploring.
 
 Pick who you play as on the title screen or in the pause menu: the mage or the witch. Rabbits, frogs, moths, an owl
 and the odd fox live in the forest too.
+
+## A new forest every time
+
+Every visit grows a new forest from a random seed, like a Minecraft world: the path, the stream, the clearing and
+everything along them are different, and the seed is in the address bar, so you can share a forest by sharing the link.
+The title screen and the pause menu show the forest's name and seed, with **New forest** for another one and
+**The old wood** for the original hand-made map (`?seed=classic`).
+
+Each forest is checked before you see it: a flood fill with the player's real movement rules makes sure every gem and
+the clearing can be reached, the path crosses the stream exactly once on the stones, and the stream really is in the
+way. A seed whose first draft fails tries its next variant, so the same seed always gives the same forest.
 
 ## Controls
 
@@ -25,25 +43,26 @@ and the odd fox live in the forest too.
 | Run | hold Shift | push the joystick to the edge |
 | Jump | Space | ⤒ button |
 | Camera | move the mouse, wheel to zoom | drag on the right side, pinch to zoom |
-| Throw a sun (Pitch Black) | click to throw at the ring on the ground, or F | tap the ground, or ☀ |
+| Throw a sun (Night) | click to throw at the ring on the ground, or F | tap the ground, or ☀ |
 | Menu | Esc | ❚❚ button |
 
 Once you pick a mode, the game captures the mouse so moving it turns the camera, as in most third-person PC games.
-Esc gives the mouse back and opens the menu. From there you can resume, switch between Dusk and Pitch Black
-without losing your orbs, change the mouse speed or invert it, turn the sound on or off (also M), or start over.
+Esc gives the mouse back and opens the menu. From there you can resume, change the time of day (1–4) or the weather
+without losing your gems, switch character, get a new forest (N), change the mouse speed or invert it, turn the sound on
+or off (also M), or start over (R).
 
 The sound starts with your first click or tap. A GPU from the last few years helps, since the forest is dense and
-Pitch Black renders moving shadows.
+Night renders moving shadows.
 
 ## Sound
 
 Every sound is generated live with the Web Audio API. There are no audio files. The game has three layers:
 
 - an ambient bed with wind, crickets, the stream, an owl and frogs
-- a generative soundtrack that adds layers as you collect orbs and turns darker in Pitch Black
-- sound effects for footsteps, orb chimes, spells and lanterns
+- a generative soundtrack that adds layers as you collect gems and turns darker at night
+- sound effects for footsteps, gem chimes, spells and lanterns
 
-The orb chimes and the music share a key, so collecting orbs plays in tune with the soundtrack.
+The gem chimes and the music share a key, so collecting gems plays in tune with the soundtrack.
 `tools/AUDIO-CONTRACT.md` describes how the game talks to the audio code, and `tools/render-audio.cjs` renders any
 module offline to a WAV file for testing.
 
@@ -57,7 +76,13 @@ npm run dev
 `npm run build` writes a static site to `dist/`. Any static host can serve it. Every push to `main` is
 deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
-Add `?mode=dusk` or `?mode=dark` to the URL to skip the title menu, `?hero=witch` to play as the witch, and `?touch` to try the touch controls on a desktop.
+Add `?seed=<anything>` to pick a forest (`?seed=classic` for the hand-made one), `?mode=dawn|day|dusk|night` to skip the
+title menu, `?weather=clear|mist|rain`, `?hero=witch` to play as the witch, and `?touch` to try the touch controls on a desktop.
+
+`node tools/mapgen.mjs [first seed] [count] [out dir]` draws generated forests from above into a contact sheet
+(`index.html`), with the checker's notes, for reviewing seeds without playing them. The map code in `src/map/` is plain
+JavaScript with no DOM: `classic.js` (the hand-made map as data), `generate.js` (seed → map), `place.js` (map → where
+everything goes) and `validate.js` (is it playable).
 
 The two characters are built from the KayKit models by `node tools/make-heroes.cjs <folder with Mage.glb and Rogue.glb> --write`
 (the witch is the rogue wearing the mage's hat and holding his staff, recoloured; both are trimmed to the animations the

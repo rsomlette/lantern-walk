@@ -48,7 +48,8 @@ export function install(audio) {
   // ---- state ----
   let P = { x: 0, y: 0, z: 30, speed: 0 }, C = { x: 0, z: 35 }, S = { x: 0, z: 0, dist: 30 }, started = false;
   let G = null;   // gust strength sent by the game (tick.gust), null in offline renders
-  let dark = false, mix = 0, lastCtl = t0, nextCtl = t0, finaleT = -1e9;
+  let RAIN = 0;   // rain strength 0..1 (tick.rain)
+  let dark = false, daylight = 0, mix = 0, lastCtl = t0, nextCtl = t0, finaleT = -1e9;
   const st = { g: 0, fin: 0, near: 0 };   // control-rate values shared with the per-tick schedulers
 
   // ---- tiny node helpers ----
@@ -68,6 +69,12 @@ export function install(audio) {
   const send = gain(1, audio.reverb);
   const sendOf = (src, amt) => src.connect(gain(amt, send));
   const pink = audio.noise('pink', 8), white = audio.noise('white', 4), brown = audio.noise('brown', 8);
+
+  // ================= rain =================
+  // a hiss of drops on leaves (pink noise, band-limited, wide) + a softer low patter; both follow the shower (tick.rain)
+  const rainG = gain(0, out), rainHp = filt('highpass', 700, 0.5), rainLp = filt('lowpass', 7500, 0.5, rainG); rainHp.connect(rainLp);
+  loop(pink, rainHp, 3.3, 1.0); loop(pink, pan(0.6, rainHp), 6.1, 0.93);
+  const patG = gain(0, out), patBp = filt('bandpass', 380, 0.9, patG); loop(brown, patBp, 2.7);
 
   // ================= wind =================
   // two decorrelated pink-noise beds panned wide, low-passed; gusts open the filters, lift the level, add an airy band
@@ -262,7 +269,7 @@ export function install(audio) {
     if (!d) planBirds(T); else birds = [];
     dark = d;
   };
-  audio.on('mode', (e) => e && setMode(e.mode));
+  audio.on('mode', (e) => { if (!e) return; daylight = e.time === 'day' ? 1 : e.time === 'dawn' ? 0.6 : 0; setMode(e.mode); });   // dawn/day: birds, fewer insects
   audio.on('world', (w) => { if (w?.clearing) CLEARING = w.clearing; });
   audio.on('finale', () => {
     const T = ctx.currentTime; finaleT = T;
@@ -303,7 +310,7 @@ export function install(audio) {
     st.g = g;
 
     // insects: mode density, finale swell + brightness, far chorus
-    to(insOut.gain, LV.insects * (1 - 0.2 * mix) * (1 + 0.4 * fin), T, 0.3);
+    to(insOut.gain, LV.insects * (1 - 0.2 * mix) * (1 - 0.8 * daylight) * (1 + 0.4 * fin), T, 0.3);
     to(shelf.gain, 3 * fin, T, 0.3);
     to(bedBus.gain, LV.bed * (1 - 0.5 * mix) * (0.75 + 0.25 * wander(T * 0.8, 11)) * (1 + 2 * fin), T, 0.4);
     insects.forEach((v) => to(v.tune, 110 * fin, T, 0.3));
@@ -322,6 +329,9 @@ export function install(audio) {
     });
     st.near = near;
 
+    // rain
+    to(rainG.gain, 0.16 * RAIN * (0.85 + 0.15 * wander(T * 0.6, 70)), T, 0.6); to(patG.gain, 0.12 * RAIN, T, 0.8);
+
     // mushroom shimmer
     const dm = Math.hypot(P.x - CLEARING.x, P.z - CLEARING.z), hum = smooth(9, 3, dm);
     to(humG.gain, LV.hum * hum * (1 - 0.4 * mix) * (1 + fin), T, 0.4);
@@ -329,8 +339,9 @@ export function install(audio) {
 
     // animals (scheduled within the look-ahead)
     const A = T + LA;
+    if (daylight > 0 && !dark && !birds.length) birds = [T + rr(3, 9) / daylight];   // by day the birds keep singing
     if (birds.length && birds[0] < A) { const b = birds.shift(); if (!dark && voices < MAX_VOICES && b > T - 1) bird(Math.max(b, T + 0.02)); }
-    if (nextOwl < A) { if (voices < MAX_VOICES) owl(Math.max(nextOwl, T + 0.02), mix > 0.5); nextOwl = Math.max(nextOwl, T) + (dark ? rr(30, 48) : rr(18, 32)); }
+    if (nextOwl < A) { if (voices < MAX_VOICES && daylight < 1) owl(Math.max(nextOwl, T + 0.02), mix > 0.5); nextOwl = Math.max(nextOwl, T) + (dark ? rr(30, 48) : rr(18, 32)); }
     if (dark && nextCreak && nextCreak < A) { if (voices < MAX_VOICES) creak(Math.max(nextCreak, T + 0.02)); nextCreak = Math.max(nextCreak, T) + rr(11, 24); }
     if (nextFrog < A) {
       if (S.dist < 25 && voices < MAX_VOICES - 1) {
@@ -416,7 +427,7 @@ export function install(audio) {
     if (e.player) P = e.player;
     if (e.cam) C = e.cam;
     if (e.stream) S = e.stream;
-    G = typeof e.gust === 'number' ? e.gust : null;
+    G = typeof e.gust === 'number' ? e.gust : null; RAIN = typeof e.rain === 'number' ? e.rain : 0;
     if ((e.mode === 'dark') !== dark && (e.mode === 'dark' || e.mode === 'dusk')) setMode(e.mode);
     if (!started) { started = true; insects.forEach(place); }
     if (now >= nextCtl) { control(now); nextCtl = now + CTL - 1e-4; }

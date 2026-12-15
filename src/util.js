@@ -52,3 +52,10 @@ export function rippleNormalTexture(size = 256) {
   }
   g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
+
+// a placement matrix: position, yaw, uniform scale, optional tilt (pure math, used by map/place.js)
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Euler();
+export function matrixFrom(x, y, z, rotY, scale, tiltX = 0, tiltZ = 0) {
+  _e.set(tiltX, rotY, tiltZ); _q.setFromEuler(_e); _s.setScalar(scale); _p.set(x, y, z);
+  return _m.compose(_p, _q, _s).clone();
+}

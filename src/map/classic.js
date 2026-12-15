@@ -23,4 +23,5 @@ export const classic = {
     clearingRock: [-3, 5.5],
   },
   decor: { seed: 7, grass: 31 },
+  weather: 'clear',
 };
