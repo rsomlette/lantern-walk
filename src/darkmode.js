@@ -128,6 +128,7 @@ export function createModes(ctx) {
     if (e.code !== 'KeyF' || e.repeat || mode !== 'dark') return;
     throwAhead();
   });
+  function throwAtAim() { player.aim(AIM); return throwAt(AIM.x, AIM.z); }
   function throwAhead() { const pp = player.root.position, f = player.root.rotation.y; return throwAt(pp.x + Math.sin(f) * 9, pp.z + Math.cos(f) * 9); }
 
   // ---- per frame ----
@@ -135,7 +136,7 @@ export function createModes(ctx) {
     if (mode !== 'dark') return;
     const pp = player.root.position;
     // aim ring: only with mouse look; bright when a sun is ready, faint when not
-    ring.visible = document.pointerLockElement === dom && !player.locked;
+    ring.visible = (document.pointerLockElement === dom || player.padActive) && !player.locked;   // mouse look or a controller
     if (ring.visible) { player.aim(AIM); ring.position.set(AIM.x, AIM.y + 0.06, AIM.z);
       const ready = charges >= 1 && cooldown <= 0, o = ready ? 0.55 + 0.15 * Math.sin(t * 4) : 0.12; ring.userData.mats.forEach((m, i) => (m.opacity = i ? o * 1.3 : o)); }
     // recharge + cooldown
@@ -186,6 +187,7 @@ export function createModes(ctx) {
 
   return {
     setMode, update, throwAt, throwAhead, get mode() { return mode; },
+    throwAtAim,
     state: () => ({ mode, charges, capacity: cap, cooldown: +cooldown.toFixed(2), active: suns.filter((s) => s.state !== 'idle').length,
       suns: suns.filter((s) => s.state === 'burn').map((s) => ({ x: +s.to.x.toFixed(1), z: +s.to.z.toFixed(1), k: +s.k.toFixed(2) })),
       lanternsLit: points.lights.filter((s) => s.lantern && s.lit).length }),

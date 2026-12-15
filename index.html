@@ -101,6 +101,10 @@
     body.menu-open #pausebtn, body.paused #pausebtn { display: none !important; }
     body.paused .tzone, body.paused .tbtn { display: none !important; }
     body.mouselook canvas { cursor: none; }
+    /* controller: highlight the selected menu button, hide keyboard labels and touch buttons */
+    .padfocus { outline: 2px solid #ffd98a !important; outline-offset: 3px; }
+    #menu button.padfocus { transform: translateY(-4px); background: rgba(44,30,86,.7); }
+    body.pad kbd, body.pad .tzone, body.pad .tbtn { display: none !important; }
     #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
       color: #c9b8ff; background: #120e24; transition: opacity 1s; z-index: 20; }
     #loading .title { font-size: 20px; letter-spacing: 2px; }

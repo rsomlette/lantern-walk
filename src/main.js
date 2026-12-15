@@ -18,7 +18,9 @@ import * as sfx from './audio/sfx.js';
 import { streamZ } from './terrain.js';
 import { isTouch, setupTouch } from './touch.js';
 import { setupDesktop } from './desktop.js';
+import { setupGamepad } from './gamepad.js';
 import { createInteractions } from './interactions.js';
+import { createCritters } from './critters/index.js';
 import { gustAt } from './wind.js';
 import { buildWindMotes } from './windmotes.js';
 
@@ -87,6 +89,8 @@ async function start() {
   const unlock = () => { if (!desktop.paused) audio.unlock(); }; addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);   // not while paused: the pause menu keeps it quiet
   addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat) { audio.setMuted(!audio.muted); ui.toast(audio.muted ? 'sound off' : 'sound on'); } });
   const interactions = createInteractions({ world, player, fx });
+  const critters = createCritters({ scene, world, player, camera, modes, fx, points, touch: isTouch() });
+  let peek = null;
   const fwd = new THREE.Vector3(), tick = { player: {}, cam: {}, stream: {} };
 
   let flareT = -1;
@@ -99,7 +103,7 @@ async function start() {
 
   const resize = () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-    const h = innerHeight * renderer.getPixelRatio(); fx.fireflies.userData.resize(h, camera.fov); windMotes.userData.resize(h, camera.fov); fx.sparks.material.uniforms.uPx.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    const h = innerHeight * renderer.getPixelRatio(); fx.fireflies.userData.resize(h, camera.fov); windMotes.userData.resize(h, camera.fov); critters?.resize(h, camera.fov); fx.sparks.material.uniforms.uPx.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   };
   addEventListener('resize', resize); resize();
 
@@ -108,7 +112,7 @@ async function start() {
     if (desktop.paused) { clock.getDelta(); return; }   // paused: nothing moves; the canvas keeps the last frame
     const dt = Math.min(clock.getDelta(), 0.05); t += dt;
     wind.uniforms.uTime.value = t; glowUniforms.uTime.value = t; lightTime.value = t;
-    player.update(dt); modes.update(t, dt); interactions.update(t, dt);
+    player.update(dt); modes.update(t, dt); interactions.update(t, dt); critters.update(t, dt);
     if (post.dof) post.dof.target.set(player.root.position.x, player.root.position.y + 1.0, player.root.position.z);
     camera.getWorldDirection(fwd); audio.setListener(camera.position.x, camera.position.y, camera.position.z, fwd.x, fwd.y, fwd.z);
     { const pp = player.root.position; let bx = pp.x, bd = 1e9; for (let x = pp.x - 12; x <= pp.x + 12; x += 0.5) { const d = Math.hypot(x - pp.x, streamZ(x) - pp.z); if (d < bd) { bd = d; bx = x; } }
@@ -120,10 +124,11 @@ async function start() {
     points.update(t); lanterns.userData.update(t); water.userData.update(t);
     fx.mist.userData.update(t, camera); fx.sparks.userData.update(dt); fx.dust.userData.update(dt); windMotes.userData.update(t, dt, player.root.position);
     sky.position.copy(camera.position);
+    if (peek) { camera.position.copy(peek.from); camera.lookAt(peek.to); }   // test-only camera (screenshots)
     composer.render(dt);
   });
 
-  window.__game = { tickGust: () => tick.gust ?? null,
+  window.__game = { tickGust: () => tick.gust ?? null, critters: () => critters.debug(), spawnFox: (x, z, h) => critters.spawnFox(x, z, h), setView: (y, p) => player.setView(y, p), peek: (f, t) => { peek = f ? { from: new THREE.Vector3(...f), to: new THREE.Vector3(...t) } : null; },
     renderer, scene, camera, composer, player: player.root, mixer: player.mixer, orbs: orbs.orbs,
     collected: () => orbs.collected, teleport: (x, z) => player.teleport(x, z), world, stepFrom: player.stepFrom,
     pathPoints: pathCurve.getSpacedPoints(40).map((v) => [v.x, v.z]),
@@ -132,6 +137,7 @@ async function start() {
   };
   setupTouch({ player, modes });
   desktop = setupDesktop({ dom: renderer.domElement, player, modes, audio, ui });
+  setupGamepad({ player, modes, desktop, ui, unlock, audio });
   ui.progress(0.96, 'waking the fireflies'); await frame();
   await renderer.compileAsync(scene, camera).catch(() => {});   // compile shaders now, not as a freeze on the first frame
   await frame(); await frame();                                  // the first real frames (post-processing compiles here)

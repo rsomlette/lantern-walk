@@ -53,11 +53,11 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     if (audio?.ctx.state === 'running') audio.ctx.suspend();   // sound stops too, and resumes where it left off
     if (locked()) document.exitPointerLock();
   }
-  function resume() {
+  function resume({ lock: relock = true } = {}) {
     if (!state.paused) return;
     state.paused = false; player.locked = false; menu.classList.remove('show'); document.body.classList.remove('paused');
     if (audio?.ctx.state === 'suspended') audio.ctx.resume();
-    lock();
+    if (relock && !player.padActive) lock();   // controller players don't need the mouse captured
   }
   document.addEventListener('pointerlockchange', () => { lockedAt = performance.now(); document.body.classList.toggle('mouselook', locked()); if (!locked() && state.started) pause(); });
   addEventListener('blur', () => { if (lockMode && state.started) pause(); });
@@ -70,7 +70,7 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     if (e.code === 'Digit2' || e.code === 'Numpad2') { modes.setMode('dark'); refresh(); }
     if (e.code === 'KeyM') setTimeout(refresh, 0);   // main.js toggles the sound
   });
-  resumeBtn.onclick = resume;
+  resumeBtn.onclick = () => resume();
   for (const b of menu.querySelectorAll('[data-mode]')) b.onclick = () => { modes.setMode(b.dataset.mode); refresh(); };
   soundBtn.onclick = () => { audio?.setMuted(!audio.muted); refresh(); };
   $('restart').onclick = () => { location.href = location.pathname; };
@@ -78,6 +78,7 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
 
   return {
     get paused() { return state.paused; },
+    pause, resume,
     // call when play begins (inside the click/keypress that chose the mode, so the browser allows capturing the mouse)
     start() { state.started = true; lock(); },
   };

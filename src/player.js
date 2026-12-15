@@ -71,6 +71,7 @@ export function createPlayer(gltf, world, camera, dom, fx) {
     jump() { jumpQueued = true; },
     lookSens: 0.0024, invertY: false,
     // mouse look (pointer lock): turn and tilt the camera
+    setView(y, pt = pitch) { yaw = y; pitch = THREE.MathUtils.clamp(pt, 0.06, 1.2); lastDrag = clock; },   // tests / screenshots
     look(dx, dy) { yaw -= dx * api.lookSens; pitch = THREE.MathUtils.clamp(pitch + dy * api.lookSens * (api.invertY ? -1 : 1), 0.06, 1.2); lastDrag = clock; },
     // where a sun thrown "at the camera's aim" lands: ahead along the view, nearer the more the camera looks down
     aim(out) { const d = THREE.MathUtils.lerp(14, 5, (pitch - 0.06) / 1.14); out.set(pos.x - Math.sin(yaw) * d, 0, pos.z - Math.cos(yaw) * d); out.y = world.groundAt(out.x, out.z); return out; },

@@ -64,7 +64,8 @@ export function buildWorld() {
 
   // ---- trees ----
   const trees = [];
-  const addTree = (name, x, z, s, r) => { trees.push(P(name, x, z, s)); colliders.push({ x, z, r }); darkSpots.push([x, z, 2.6 * s + 0.6]); reserve(x, z, 1.6); };
+  const treeSpots = [];   // {x, z, r, s, name}: where critters (the owl) can find a trunk
+  const addTree = (name, x, z, s, r) => { trees.push(P(name, x, z, s)); colliders.push({ x, z, r }); treeSpots.push({ x, z, r, s, name }); darkSpots.push([x, z, 2.6 * s + 0.6]); reserve(x, z, 1.6); };
   // canopies of the giant trees: the camera stays under them (leaf cards look like discs from inside)
   const LEAF = { 1: [2.4, 6.3], 2: [4.5, 5.0], 3: [1.9, 5.7], 4: [2.1, 5.4], 5: [5.1, 4.7] }, canopies = [];
   const giant = (k, x, z, s) => { addTree(`TwistedTree_${k}`, x, z, s, 1.3 * s); canopies.push({ x, z, r: LEAF[k][1] * s, y0: heightAt(x, z) + LEAF[k][0] * s }); };
@@ -197,5 +198,5 @@ export function buildWorld() {
   const addFol = (list, wgt) => { const v = new THREE.Vector3(); for (const it of list) { v.setFromMatrixPosition(it.matrix); const k = cell(v.x, v.z); fol.set(k, (fol.get(k) || 0) + wgt); } };
   addFol(grass, 0.35); addFol(flowers, 0.3); addFol(plants, 0.6); addFol(bushes, 1.5);
   const foliageAt = (x, z) => { let s = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) s += (fol.get(cell(x + i * 0.6, z + j * 0.6)) || 0) * (i || j ? 0.5 : 1); return Math.min(1, s / 2.2); };
-  return { group, colliders, canopies, darkSpots, glowGroups, glowCount, lanternSpots, orbSpots, stones, blocked, inWater, onStone, groundAt, foliageAt, treeCount: trees.length, crossU };
+  return { group, colliders, canopies, darkSpots, glowGroups, glowCount, lanternSpots, orbSpots, stones, blocked, inWater, onStone, groundAt, foliageAt, treeSpots, treeCount: trees.length, crossU };
 }

@@ -428,6 +428,70 @@ function spores(d) {
   commit(v);
 }
 
+// ---------------------------------------------------------------- critters
+// rabbit warning thump: a soft low knock on the ground
+function thump(d) {
+  const v = voice(null, { send: 0.4, prio: 0 }); if (!v) return;
+  v.out.connect(at(v, d.x, d.y, d.z, 3)); const t = ctx.currentTime + 0.005;
+  const o = O(v, 'sine', 95, t, t + 0.3), og = G(v); o.frequency.exponentialRampToValueAtTime(55, t + 0.12); chain(o, og, v.out); perc(og.gain, t, 0.004, 0.32, 0.05);
+  const b = N(v, 'brown', t, t + 0.2), lp = F(v, 'lowpass', 300), bg = G(v); chain(b, lp, bg, v.out); perc(bg.gain, t, 0.003, 0.35, 0.03);
+  commit(v);
+}
+// frog "rib-bit": two buzzy syllables, a pulse train through two formants; each frog has its own pitch
+function croak(d) {
+  const v = voice(null, { send: 0.45, prio: 0 }); if (!v) return;
+  v.out.connect(at(v, d.x, d.y, d.z, 3)); const t0 = ctx.currentTime + 0.01, k = d.pitch || 1;
+  [[0, 0.085, 1], [0.15, 0.11, 0.92]].forEach(([dt, len, bend]) => {
+    const t = t0 + dt, o = O(v, 'sawtooth', 26 * k, t, t + len + 0.05); o.frequency.setValueAtTime(30 * k, t); o.frequency.linearRampToValueAtTime(24 * k * bend, t + len);
+    const f1 = F(v, 'bandpass', 620 * k, 4), f2 = F(v, 'bandpass', 1500 * k, 5), g = G(v), g2 = G(v);
+    o.connect(f1); o.connect(f2); f1.connect(g); f2.connect(g2); g2.gain.value = 0.6; g2.connect(g); g.connect(v.out);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 0.012); g.gain.setValueAtTime(0.5, t + len - 0.02); g.gain.linearRampToValueAtTime(0, t + len);
+  });
+  commit(v);
+}
+// a frog diving in: one rising bubble "plip" over a little splash
+function plop(d) {
+  const v = voice(null, { send: 0.5, prio: 0 }); if (!v) return;
+  v.out.connect(at(v, d.x, d.y, d.z, 3)); const t = ctx.currentTime + 0.005;
+  const o = O(v, 'sine', 380, t, t + 0.2), og = G(v); o.frequency.exponentialRampToValueAtTime(1300, t + 0.05); chain(o, og, v.out); perc(og.gain, t, 0.002, 0.22, 0.035);
+  const n = N(v, 'white', t, t + 0.3), hp = F(v, 'bandpass', 2600, 0.8), ng = G(v); chain(n, hp, ng, v.out); perc(ng.gain, t + 0.01, 0.004, 0.08, 0.06);
+  commit(v);
+}
+// owl: "hoo … hoo-hoo … hooooo", soft breathy tones that the forest echoes
+function hoot(d) {
+  const v = voice(null, { send: 0.9, prio: 1 }); if (!v) return;
+  v.out.connect(at(v, d.x, d.y, d.z, 6)); const t0 = ctx.currentTime + 0.01, f0 = rnd(360, 400);
+  [[0, 0.3, 1], [0.62, 0.14, 1.02], [0.82, 0.14, 1.02], [1.2, 0.75, 0.97]].forEach(([dt, len, ff]) => {
+    const t = t0 + dt, f = f0 * ff, o = O(v, 'sine', f, t, t + len + 0.2), o2 = O(v, 'sine', f * 2, t, t + len + 0.2), g = G(v), g2 = G(v);
+    o.frequency.setValueAtTime(f * 0.94, t); o.frequency.linearRampToValueAtTime(f, t + 0.06); o.frequency.linearRampToValueAtTime(f * 0.93, t + len);
+    o2.frequency.setValueAtTime(f * 1.88, t); o2.frequency.linearRampToValueAtTime(f * 2, t + 0.06); o2.frequency.linearRampToValueAtTime(f * 1.86, t + len);
+    chain(o, g, v.out); chain(o2, g2, v.out);
+    for (const [gg, a] of [[g, 0.16], [g2, 0.025]]) { gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(a, t + 0.05); gg.gain.setValueAtTime(a, t + len - 0.06); gg.gain.linearRampToValueAtTime(0, t + len + 0.05); }
+    const b = N(v, 'pink', t, t + len + 0.1), bp = F(v, 'bandpass', f, 3), bg = G(v); chain(b, bp, bg, v.out);
+    bg.gain.setValueAtTime(0, t); bg.gain.linearRampToValueAtTime(0.05, t + 0.05); bg.gain.linearRampToValueAtTime(0, t + len);
+  });
+  commit(v);
+}
+// owl taking off: a few soft whumps of wings
+function flap(d) {
+  const v = voice(null, { send: 0.4, prio: 0 }); if (!v) return;
+  v.out.connect(at(v, d.x, d.y, d.z, 4)); const t0 = ctx.currentTime + 0.01;
+  for (let i = 0; i < 5; i++) { const t = t0 + i * 0.16, n = N(v, 'pink', t, t + 0.15), lp = F(v, 'lowpass', 700), g = G(v); chain(n, lp, g, v.out); perc(g.gain, t, 0.02, 0.18 * (1 - i * 0.15), 0.05); }
+  commit(v);
+}
+// fox: a short raspy yip (sometimes two)
+function yip(d) {
+  const v = voice(null, { send: 0.7, prio: 1 }); if (!v) return;
+  v.out.connect(at(v, d.x, d.y, d.z, 6)); const t0 = ctx.currentTime + 0.01, n = Math.random() < 0.5 ? 1 : 2;
+  for (let i = 0; i < n; i++) {
+    const t = t0 + i * 0.32, f = rnd(620, 720), o = O(v, 'sawtooth', f, t, t + 0.22), bp = F(v, 'bandpass', 1400, 1.5), g = G(v);
+    o.frequency.setValueAtTime(f * 0.8, t); o.frequency.linearRampToValueAtTime(f, t + 0.03); o.frequency.exponentialRampToValueAtTime(f * 0.6, t + 0.18);
+    chain(o, bp, g, v.out); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.14, t + 0.015); g.gain.setTargetAtTime(0, t + 0.08, 0.05);
+    const h = N(v, 'white', t, t + 0.15), hb = F(v, 'bandpass', 3000, 1), hg = G(v); chain(h, hb, hg, v.out); perc(hg.gain, t, 0.01, 0.04, 0.05);
+  }
+  commit(v);
+}
+
 // ---------------------------------------------------------------- install
 export function install(audio) {
   A = audio; ctx = audio.ctx;
@@ -442,6 +506,7 @@ export function install(audio) {
   on('cast', cast); on('sunLaunch', sunLaunch); on('sunLand', sunLand); on('sunSputter', sunSputter); on('sunOut', sunOut); on('deny', deny);
   on('lantern', lantern);
   on('spores', spores);
+  on('thump', thump); on('croak', croak); on('plop', plop); on('hoot', hoot); on('flap', flap); on('yip', yip);
   on('mode', (d) => {
     const t = ctx.currentTime;
     playerVerb.gain.setTargetAtTime(d.mode === 'dark' ? 0.2 : 0.1, t, 0.5);
