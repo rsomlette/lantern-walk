@@ -47,12 +47,18 @@ relays (only the handshake goes through them, encrypted with the room code in th
 browsers talk directly over WebRTC. The forest and the sky are already the same on both sides (they come from the seed
 and the time played), so all the two players send each other is where they are and what they do: a few KB a second.
 
+Some networks (VPNs, firewalls, many office and mobile networks) block direct connections between browsers. Then the
+walk goes through those same public Nostr relays instead (`src/net/nostr.js`): short-lived messages that the relays
+pass on and don't store, encrypted with the room code, about five a second. It adds a little delay (around 150 ms) and
+needs no account or server of our own, and it works on any network that can open the game's page. Add `&relay` to a
+link to try this mode on purpose.
+
 Good to know:
 
 - Anyone with the link can join, so share it only with the person you want to walk with. Rooms are for two.
 - A direct connection shows each player the other's IP address, as with any peer-to-peer game.
-- Some networks (some mobile carriers, many office networks) block direct connections. Without a relay server
-  (a TURN server, which would be a backend) those players can't connect.
+- Through the relays, the walk depends on free public services run by volunteers. If they are all down, players on
+  blocked networks can't connect (players who can connect directly aren't affected).
 
 ## Controls
 

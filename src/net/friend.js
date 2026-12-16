@@ -7,7 +7,7 @@ import { radialTexture } from '../util.js';
 
 // animations a pose can name (by index, to keep poses small)
 export const ANIMS = ['Idle', 'Walking_A', 'Running_A', 'Walking_Backwards', 'Running_Strafe_Left', 'Running_Strafe_Right', 'Jump_Start', 'Jump_Idle', 'Jump_Land', 'PickUp', 'Cheer', 'Spellcast_Shoot'];
-const DELAY = 0.15;
+let DELAY = 0.15;
 
 export function createFriend({ scene, renderer, camera, world }) {
   const root = new THREE.Group(); root.name = 'friend'; root.visible = false; scene.add(root);
@@ -56,6 +56,8 @@ export function createFriend({ scene, renderer, camera, world }) {
       light.intensity = on ? intensity : 0;
     },
     gone() { root.visible = false; buf.length = 0; },
+    /** how far behind to show them (further when the messages come through the relays, so it stays smooth) */
+    setDelay(s) { DELAY = s; },
     update(dt) {
       clock += dt; if (!model) return;
       if (buf.length && clock - buf[buf.length - 1].at > 4) root.visible = false;   // no news for 4 s: they've likely left
