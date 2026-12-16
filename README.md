@@ -36,6 +36,24 @@ Each forest is checked before you see it: a flood fill with the player's real mo
 the clearing can be reached, the path crosses the stream exactly once on the stones, and the stream really is in the
 way. A seed whose first draft fails tries its next variant, so the same seed always gives the same forest.
 
+## Walk together
+
+Open the menu and press **Walk together**: the game copies an invite link to send to a friend. When they open it, you
+are in the same forest, under the same sky, and you can see each other. Gems and lamps count for both of you, a sun
+one of you throws lights the forest for the other too, and **Restart** or **New forest** takes you both along.
+
+There is no game server. [Trystero](https://github.com/dmotz/trystero) finds the other browser through public Nostr
+relays (only the handshake goes through them, encrypted with the room code in the link), and after that the two
+browsers talk directly over WebRTC. The forest and the sky are already the same on both sides (they come from the seed
+and the time played), so all the two players send each other is where they are and what they do: a few KB a second.
+
+Good to know:
+
+- Anyone with the link can join, so share it only with the person you want to walk with. Rooms are for two.
+- A direct connection shows each player the other's IP address, as with any peer-to-peer game.
+- Some networks (some mobile carriers, many office networks) block direct connections. Without a relay server
+  (a TURN server, which would be a backend) those players can't connect.
+
 ## Controls
 
 | | Keyboard and mouse | Touch |
@@ -86,6 +104,8 @@ JavaScript with no DOM: `classic.js` (the hand-made map as data), `generate.js` 
 everything goes) and `validate.js` (is it playable).
 The sky follows the same idea: `src/timeofday.js` holds the looks and the day's schedule, `src/weather.js` the weather
 spells, and `src/climate.js` blends the two from the seed and the time played.
+`src/net/` holds walking together: `together.js` (the room and what the players tell each other) and `friend.js`
+(the other player's character).
 
 The two characters are built from the KayKit models by `node tools/make-heroes.cjs <folder with Mage.glb and Rogue.glb> --write`
 (the witch is the rogue wearing the mage's hat and holding his staff, recoloured; both are trimmed to the animations the
@@ -95,6 +115,7 @@ game uses). `tools/heroes/witch.json` holds her colours.
 
 - [three.js](https://threejs.org/) and [postprocessing](https://github.com/pmndrs/postprocessing)
 - [Vite](https://vite.dev/)
+- [Trystero](https://github.com/dmotz/trystero) for walking together
 
 ## Credits
 

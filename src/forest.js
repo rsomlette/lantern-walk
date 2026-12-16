@@ -6,7 +6,7 @@ import { WEATHER_LABEL, WEATHER_WORDS } from './weather.js';
 import { TIME_WORDS } from './climate.js';
 import { bus } from './events.js';
 
-export function setupForestUI({ layout, seed, hero, climate, debug = false }) {
+export function setupForestUI({ layout, seed, hero, climate, debug = false, onGo = null }) {
   const classic = seed === 'classic';
   for (const el of document.querySelectorAll('.forest-name')) el.textContent = layout.name;
   for (const el of document.querySelectorAll('.forest-seed')) el.textContent = classic ? 'the hand-made map' : `seed ${seed}`;
@@ -32,6 +32,7 @@ export function setupForestUI({ layout, seed, hero, climate, debug = false }) {
     ff.onclick = () => { climate.setSpeed(climate.speed === 1 ? 20 : 1); ff.textContent = `⏩ ×${climate.speed}`; };
   }
   const go = (s) => {
+    if (onGo?.(s)) return;   // walking together: both go (together.js)
     const q = new URLSearchParams(location.search); q.set('seed', s); q.delete('mode'); q.delete('time');   // back to the title menu: the click there also starts the sound
     const h = hero(); if (h) q.set('hero', h.toLowerCase());
     window.__releaseGPU?.();   // free the GPU before the next forest loads (Safari)

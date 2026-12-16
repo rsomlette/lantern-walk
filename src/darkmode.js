@@ -52,7 +52,8 @@ export function createModes(ctx) {
   });
   darkenLamps();
   let mode = 'dusk', time = 'dusk', charges = 0, cap = 0, rechargeT = 0, cooldown = 0, denyT = 0;
-  bus.on('orb', ({ n }) => {
+  bus.on('orb', ({ n, friend }) => {
+    if (friend) return;   // a gem your friend took fills their staff, not yours
     const before = cap; cap = capacityFor(n); charges = Math.min(cap, charges + 1); if (charges >= cap) rechargeT = 0;
     if (mode === 'dark' && cap > before) ui.toast(before === 0 ? 'the gem\'s light stays in your staff: click to throw a little sun' : 'your staff can hold ' + cap + ' suns now');
   });
@@ -134,8 +135,17 @@ export function createModes(ctx) {
     const tx = pp.x + dx, tz = pp.z + dz;
     s.to.set(tx, world.groundAt(tx, tz) + 0.75, tz); s.dist = Math.hypot(dx, dz);
     s.id = (s.id || 0) + 1; s.sputtered = false; player.staffTip(P); bus.emit('cast', { x: P.x, y: P.y, z: P.z, charges, dist: s.dist });
-    s.state = 'wind'; s.t = 0; s.dur = 0.35 + s.dist / 20; s.arc = 1.0 + s.dist * 0.1; s.g.visible = false; s.light.intensity = 0;
+    s.state = 'wind'; s.t = 0; s.dur = 0.35 + s.dist / 20; s.arc = 1.0 + s.dist * 0.1; s.g.visible = false; s.light.intensity = 0; s.tip = null;
+    api.onThrow?.(tx, tz);
     return true;
+  }
+  /** a sun thrown by a friend (walk together): same flight, from their staff (tip(out) gives its position), no charges */
+  function friendSun(x, z, tip, from) {
+    if (mode !== 'dark') return;
+    const s = suns.find((q) => q.state === 'idle') || suns.reduce((a, b) => (a.t > b.t ? a : b));
+    if (s.state !== 'idle') bus.emit('sunOut', { id: suns.indexOf(s) * 1000 + s.id, x: s.to.x, y: s.to.y, z: s.to.z });
+    s.to.set(x, world.groundAt(x, z) + 0.75, z); s.dist = Math.hypot(x - from.x, z - from.z); s.id = (s.id || 0) + 1; s.sputtered = false; s.tip = tip;
+    s.state = 'wind'; s.t = 0; s.dur = 0.35 + s.dist / 20; s.arc = 1.0 + s.dist * 0.1; s.g.visible = false; s.light.intensity = 0;
   }
   // a short, still click/tap on the canvas throws at that spot (a drag orbits the camera; a second finger cancels it)
   let down = null; const held = new Set();   // pointers currently down on the canvas
@@ -166,14 +176,15 @@ export function createModes(ctx) {
   function throwAhead() { const pp = player.root.position, f = player.root.rotation.y; return throwAt(pp.x + Math.sin(f) * 9, pp.z + Math.cos(f) * 9); }
 
   // ---- per frame ----
+  function lightLamp(s, who = '') {
+    s.lit = true; s.lantern.cage.getWorldPosition(Q); fx.sparks.userData.burst(Q, 30, new THREE.Color('#ffb35a')); const n = lanternLights().filter((q) => q.lit).length; ui.toast(n === lanternLights().length ? 'every lamp is lit ★' : `${who || 'a lamp wakes'} · ${n} / ${lanternLights().length}`); ui.setLamps(n, lanternLights().length); bus.emit('lantern', { x: Q.x, y: Q.y, z: Q.z });
+  }
   // lamp posts: lit by walking up to them, or (at night) by a sun landing nearby; then they stay lit
   function updateLanterns(pp, dt) {
     points.lights.forEach((s) => {
       if (!s.lantern) return;
       const lp = s.lantern.root.position;
-      if (!s.lit && (Math.hypot(pp.x - lp.x, pp.z - lp.z) < 2.1 || suns.some((q) => q.state === 'burn' && Math.hypot(q.to.x - lp.x, q.to.z - lp.z) < 3.2))) {
-        s.lit = true; s.lantern.cage.getWorldPosition(Q); fx.sparks.userData.burst(Q, 30, new THREE.Color('#ffb35a')); const n = lanternLights().filter((q) => q.lit).length; ui.toast(n === lanternLights().length ? 'every lamp is lit ★' : `a lamp wakes · ${n} / ${lanternLights().length}`); ui.setLamps(n, lanternLights().length); bus.emit('lantern', { x: Q.x, y: Q.y, z: Q.z });
-      }
+      if (!s.lit && (Math.hypot(pp.x - lp.x, pp.z - lp.z) < 2.1 || suns.some((q) => q.state === 'burn' && Math.hypot(q.to.x - lp.x, q.to.z - lp.z) < 3.2))) { lightLamp(s); api.onLamp?.(s.li); }
       if (s.lit && s.gain < 1) {
         s.gain = Math.min(1, s.gain + dt / 1.2); s.lantern.glass.emissiveIntensity = 6 * s.gain; s.lantern.sprite.material.opacity = 0.55 * s.gain;
         const pi = poolInfo.lantern[s.li]; if (pi !== undefined) pools.userData.setStrength(pi, poolInfo.base[pi] * s.gain);
@@ -202,7 +213,7 @@ export function createModes(ctx) {
       if (s.state === 'idle') continue;
       s.t += dt;
       if (s.state === 'wind') {                         // wait for the staff swing, then launch from the tip
-        if (s.t > 0.16) { player.staffTip(s.from); s.g.position.copy(s.from); s.g.visible = true; s.state = 'fly'; s.t = 0; s.glow.scale.setScalar(1.2); s.light.intensity = 6;
+        if (s.t > 0.16) { if (s.tip) s.tip(s.from); else player.staffTip(s.from); s.g.position.copy(s.from); s.g.visible = true; s.state = 'fly'; s.t = 0; s.glow.scale.setScalar(1.2); s.light.intensity = 6;
           bus.emit('sunLaunch', { id: suns.indexOf(s) * 1000 + s.id, x: s.from.x, y: s.from.y, z: s.from.z, tx: s.to.x, ty: s.to.y, tz: s.to.z, dur: s.dur, arc: s.arc }); }
       } else if (s.state === 'fly') {
         const k = Math.min(1, s.t / s.dur);
@@ -223,8 +234,12 @@ export function createModes(ctx) {
 
   }
 
-  return {
-    setMode, applyLook, setGameplay, lerpLook, looks, update, throwAt, throwAhead, get mode() { return mode; }, get time() { return time; },
+  const api = {
+    setMode, applyLook, setGameplay, lerpLook, looks, update, throwAt, throwAhead, friendSun,
+    /** a lamp lit by a friend (walk together) */
+    friendLamp(i) { const s = lanternLights().find((q) => q.li === i); if (s && !s.lit) lightLamp(s, 'your friend lit a lamp'); },
+    get litLamps() { return lanternLights().filter((q) => q.lit).map((q) => q.li); },
+    onLamp: null, onThrow: null, get mode() { return mode; }, get time() { return time; },
     restart() { charges = 0; cap = 0; rechargeT = 0; cooldown = 0; darkenLamps(); ui.setLamps(0, lanternLights().length); },   // suns back to none, lamps dark again
     get lamps() { const l = lanternLights(); return { lit: l.filter((s) => s.lit).length, total: l.length }; },
     throwAtAim,
@@ -232,4 +247,5 @@ export function createModes(ctx) {
       suns: suns.filter((s) => s.state === 'burn').map((s) => ({ x: +s.to.x.toFixed(1), z: +s.to.z.toFixed(1), k: +s.k.toFixed(2) })),
       lanternsLit: points.lights.filter((s) => s.lantern && s.lit).length }),
   };
+  return api;
 }

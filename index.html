@@ -49,6 +49,12 @@
     #menu #begin { width: min(440px, 86vw); } #menu #begin .now-words { font-size: 15px; color: #ffe2b0; margin-bottom: 8px; display: block; }
     #pause .now { margin: 0 0 8px; color: #ffe2b0; text-align: center; }
     body:not(.debug) .debug-only { display: none !important; }
+    .together { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 4px 0 8px; }
+    .together-status { width: 100%; text-align: center; font-size: 13px; color: #ffe2b0; min-height: 1em; }
+    .together-link { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,214,140,.4); background: rgba(0,0,0,.35); color: #f4ecff; }
+    #friendpill { position: fixed; top: 82px; right: 124px; padding: 4px 10px; border-radius: 999px; background: rgba(20,14,40,.55); color: #fff; font-size: 14px; display: none; z-index: 5; }
+    #friendpill.on { display: block; }
+    #menu .invite-note { display: none; margin: -10px 0 18px; color: #ffe2b0; } body.invited #menu .invite-note { display: block; }
     .debugbar { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 12px; color: #a99cc8; margin: 0 0 6px; }
     .debugbar b { color: #ff9ad0; text-transform: uppercase; letter-spacing: .08em; } .debugbar .clock { font-variant-numeric: tabular-nums; min-width: 9em; }
     #pause .times button { font-size: 13px; padding-left: 6px; padding-right: 6px; } #pause .times kbd { display: none; }
@@ -97,7 +103,7 @@
     @media (max-height: 520px), (max-width: 620px) {
       #menu h1 { font-size: 34px; } #menu p.sub { margin-bottom: 14px; font-size: 13px; }
       #menu .cards { gap: 12px; } #menu button { width: 200px; padding: 14px 14px 12px; } #menu button b { font-size: 19px; margin: 4px 0; } #menu button small { font-size: 12px; } #menu button .ic { font-size: 22px; }
-      #counter { font-size: 20px; top: 14px; right: 16px; padding: 6px 14px; } #lamps { top: 56px; right: 16px; font-size: 14px; padding: 4px 11px; } #charges { top: 92px; right: 18px; } #msg { font-size: 30px; }
+      #counter { font-size: 20px; top: 14px; right: 16px; padding: 6px 14px; } #lamps { top: 56px; right: 16px; font-size: 14px; padding: 4px 11px; } #friendpill { top: 57px; right: 96px; font-size: 12px; } #charges { top: 92px; right: 18px; } #msg { font-size: 30px; }
     }
     @media (max-width: 480px) { #menu .cards { flex-direction: column; align-items: center; } #menu button kbd { display: none; } }
     /* ---- pause menu ---- */
@@ -144,6 +150,7 @@
 <body>
   <div id="ui">
     <div id="counter"><span class="dot">●</span><span id="count">0 / 10</span></div>
+    <div id="friendpill" title="walking with a friend">👥</div>
     <div id="lamps" title="lamp posts lit"><span class="lamp">🏮</span><span id="lampcount">0 / 6</span></div>
     <div id="hint">WASD to move · Shift to run · Space to jump</div>
     <div id="charges" title="little suns"><i></i><i></i><i></i></div>
@@ -154,6 +161,7 @@
         <h1>Dusk Forest</h1>
         <p class="sub">a little lantern walk through the woods</p>
         <div class="forest"><span>🌲 <b class="forest-name"></b> <small class="forest-seed"></small> · <small class="forest-weather"></small></span><button class="newforest">↻ New forest</button><button class="oldwood">The old wood</button></div>
+        <p class="invite-note">👥 A friend invited you to walk this forest together</p>
         <div class="heroes"><span>Play as</span><button data-hero="Mage">🧙‍♂️ the Mage</button><button data-hero="Witch">🧙‍♀️ the Witch</button></div>
         <div class="cards">
           <button id="begin"><kbd>Enter</kbd><span class="ic now-icon">🌆</span><b>Begin the walk</b><small class="now-words">dusk is falling</small><small class="goal">Find the clearing, the 10 gems and the 6 lamp posts. The day turns as you walk; at night your staff is the only light, and each gem gives it a little sun to throw (click or F).</small></button>
@@ -172,6 +180,8 @@
         <div class="modes times debug-only"><button data-mode="dawn">🌅 Dawn <kbd>1</kbd></button><button data-mode="day">☀️ Day <kbd>2</kbd></button><button data-mode="dusk">🌆 Dusk <kbd>3</kbd></button><button data-mode="dark">🌑 Night <kbd>4</kbd></button></div>
         <div class="modes"><button data-hero="Mage">🧙‍♂️ Mage</button><button data-hero="Witch">🧙‍♀️ Witch</button></div>
         <div class="forest"><span>🌲 <b class="forest-name"></b> <small class="forest-seed"></small></span><button class="newforest">↻ New forest <kbd>N</kbd></button></div>
+        <div class="together"><button id="invite">👥 Walk together</button><button id="leave-room" hidden>Leave</button>
+          <span class="together-status"></span><input class="together-link" readonly hidden aria-label="invite link" /></div>
         <div class="modes weather debug-only"><button data-weather="clear">☀️ Clear</button><button data-weather="mist">🌫️ Mist</button><button data-weather="rain">🌧️ Rain</button></div>
         <div class="opts mouse-only">
           <label>Mouse speed <input id="sens" type="range" min="0.3" max="2.5" step="0.05" /></label>

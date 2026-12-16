@@ -90,6 +90,8 @@ export function createPlayer(gltf, world, camera, dom, fx) {
     staffTip(out) { if (tipObj === root) return out.copy(pos).setY(pos.y + 1.7); return tipObj.getWorldPosition(out); },
     faceTo(x, z) { facing = Math.atan2(x - pos.x, z - pos.z); root.rotation.y = facing; },
     get grounded() { return grounded; }, get speed() { return Math.hypot(vel.x, vel.z); },
+    /** what she is doing, for the friend's screen (walk together): [animation name, its speed], and which way she faces */
+    get anim() { return current ? [current.getClip().name, current.timeScale] : ['Idle', 1]; }, get facing() { return facing; },
     cast() { if (busy > 0.3 || !grounded) return false; if (actions.Spellcast_Shoot) { actions.Spellcast_Shoot.timeScale = 1.7; fadeTo('Spellcast_Shoot', 0.08); } busy = 0.42; return true; },
   };
   let snapCam = true;

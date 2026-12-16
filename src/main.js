@@ -10,6 +10,7 @@ import { setupForestUI } from './forest.js';
 import { createScore } from './score.js';
 import { createWeather, WEATHERS } from './weather.js';
 import { createClimate } from './climate.js';
+import { setupTogether } from './net/together.js';
 import { buildWorld, glowUniforms } from './world.js';
 import { FOG, buildSky, skyEnvMap, buildLights, buildLanterns, buildPointLights, buildPools, lightTime } from './lighting.js';
 import { buildFireflies, buildMist, buildSparks, buildDust } from './fx.js';
@@ -139,9 +140,9 @@ async function start() {
   let peek = null;
   const fwd = new THREE.Vector3(), tick = { player: {}, cam: {}, stream: {} };
 
-  let flareT = -1, score = null;
-  orbs.onCollect = (n, o) => {
-    ui.setCount(n); bus.emit('orb', { n, total: orbs.orbs.length, x: o.position.x, y: o.position.y, z: o.position.z });
+  let flareT = -1, score = null, together = null;
+  orbs.onCollect = (n, o, friend = false) => {
+    ui.setCount(n); bus.emit('orb', { n, total: orbs.orbs.length, x: o.position.x, y: o.position.y, z: o.position.z, friend });
     if (n === orbs.orbs.length) bus.emit('finale', { x: player.root.position.x, y: player.root.position.y, z: player.root.position.z });
     if (n === orbs.orbs.length) { player.cheer(); flareT = 0; ui.finale();
       world.glowGroups.filter((g) => g.ring).forEach((g, i) => setTimeout(() => fx.sparks.userData.burst(new THREE.Vector3(g.x, player.root.position.y + 1.2, g.z), 24, g.color), i * 90)); }
@@ -166,7 +167,7 @@ async function start() {
       Object.assign(tick.stream, { x: ns.x, z: ns.z, dist: ns.dist, tx: ns.tx, tz: ns.tz }); tick.gust = gustAt(pp.x, pp.z, t); tick.rain = weather.rain; tick.t = t; tick.dt = dt; tick.mode = modes.mode; tick.collected = orbs.collected; bus.emit('tick', tick); }
     orbs.update(t, dt, player, fx.sparks);
     lights.update(player.root.position, camera);
-    score?.update(dt);
+    score?.update(dt); together?.update(dt);
     if (flareT >= 0) { flareT += dt; const k = flareT < 0.4 ? flareT / 0.4 : flareT < 3 ? 1 : Math.max(0, 1 - (flareT - 3) / 1.2); glowUniforms.uBoostRing.value = 1 + k; points.flare = 1 + k; if (flareT > 4.2) flareT = -1; }
     points.update(t); lanterns.userData.update(t); water.userData.update(t);
     fx.mist.userData.update(t, camera); fx.sparks.userData.update(dt); fx.dust.userData.update(dt); windMotes.userData.update(t, dt, player.root.position);
@@ -187,15 +188,19 @@ async function start() {
   setupTouch({ player, modes });
   desktop = setupDesktop({ dom: renderer.domElement, player, modes, audio, ui });
   // restart: everything back to the start of the walk, same mode and character, no reload
-  desktop.onRestart = () => {
-    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); climate.reset(); player.reset(...layout.start, heading);
+  desktop.onRestart = (fromFriend = false) => {
+    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); player.reset(...layout.start, heading);
+    if (!together?.active) climate.reset();   // walking together, the sky stays shared
+    if (!fromFriend) together?.restarted();
     flareT = -1; score.reset(); glowUniforms.uBoostRing.value = 1; points.flare = 1;
     bus.emit('restart', {});
   };
   setupGamepad({ player, modes, desktop, ui, unlock, audio });
   const heroes = setupHeroes({ player, ui, hero, gltf: mageGltf });
   score = createScore({ layout, player, orbs, modes, ui, desktop }); ui.setLamps(0, world.lanternSpots.length);
-  setupForestUI({ layout, seed: seedName, hero: () => heroes.current, climate, debug: params.has('debug') });
+  together = setupTogether({ seed: seedName, scene, renderer, camera, world, player, heroes, orbs, modes, climate, ui, fx, desktop });
+  window.__game.together = () => together.debug();
+  setupForestUI({ layout, seed: seedName, hero: () => heroes.current, climate, debug: params.has('debug'), onGo: (s) => together.newForest(s) });
   ui.progress(0.96, 'waking the fireflies'); await frame();
   // compile shaders now, not as a freeze on the first frame, for both the day lights and the night ones (the night
   // switches the moon off and the staff's spotlight on: other lights, other shader variants)
@@ -208,7 +213,7 @@ async function start() {
   // ?mode=dawn|day|dusk|dark (or night) skips the title menu and pins the time of day (used by the automated tests)
   const q = new URLSearchParams(location.search).get('mode') || new URLSearchParams(location.search).get('time');
   if (['dawn', 'day', 'dusk', 'dark', 'night'].includes(q)) { desktop.start(); score.reset(); climate.begin(); }
-  else { player.locked = true; ui.waitForStart().then(() => { player.locked = false; desktop.start(); score.reset(); climate.reset(); climate.begin(); }); }
+  else { player.locked = true; ui.waitForStart().then(() => { player.locked = false; desktop.start(); score.reset(); if (!together?.active) climate.reset(); climate.begin(); }); }   // together: keep the shared sky
 }
 start().catch((e) => {
   console.error(e);

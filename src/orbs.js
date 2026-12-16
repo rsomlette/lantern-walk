@@ -26,8 +26,17 @@ export function buildOrbs(spots, world, pools, poolOffset, poolStrength = 0.42) 
     group, orbs, get collected() { return count; }, onCollect: null,
     reset() {   // all orbs back in place (restart)
       count = 0;
-      for (const o of orbs) { const u = o.userData; u.state = 'idle'; u.t = 0; o.visible = true; o.scale.setScalar(1); o.position.y = u.base; pools.userData.setStrength(u.pool, poolStrength); }
+      for (const o of orbs) { const u = o.userData; u.state = 'idle'; u.t = 0; u.to = null; o.visible = true; o.scale.setScalar(1); o.position.y = u.base; pools.userData.setStrength(u.pool, poolStrength); }
     },
+    /** a gem a friend took (walk together): it flies to them; target(out) gives where they are */
+    friendTake(i, target, sparksFx) {
+      const o = orbs[i]; if (!o || o.userData.state !== 'idle') return false;
+      const u = o.userData; u.state = 'collect'; u.t = 0; u.from = o.position.clone(); u.to = target; count++;
+      sparksFx.userData.burst(o.position, 30, MOON); pools.userData.setStrength(u.pool, 0); this.onCollect?.(count, o, true);
+      return true;
+    },
+    get taken() { return orbs.map((o, i) => (o.userData.state !== 'idle' ? i : -1)).filter((i) => i >= 0); },
+    onTake: null,
     update(t, dt, player, sparksFx) {
       for (const o of orbs) {
         const u = o.userData; if (u.state === 'gone') continue;
@@ -36,10 +45,10 @@ export function buildOrbs(spots, world, pools, poolOffset, poolStrength = 0.42) 
           const p = player.root.position;
           if (Math.hypot(p.x - o.position.x, p.z - o.position.z) < 1.2 && Math.abs(p.y + 0.9 - o.position.y) < 1.6) {
             u.state = 'collect'; u.t = 0; u.from = o.position.clone(); count++; player.pickUp(); sparksFx.userData.burst(o.position, 30, MOON);
-            pools.userData.setStrength(u.pool, 0); this.onCollect?.(count, o);
+            pools.userData.setStrength(u.pool, 0); this.onCollect?.(count, o); this.onTake?.(orbs.indexOf(o));
           }
         } else if (u.state === 'collect') {
-          u.t += dt; const k = Math.min(1, u.t / 0.45); target.copy(player.root.position).y += 1.0;
+          u.t += dt; const k = Math.min(1, u.t / 0.45); if (u.to) u.to(target); else target.copy(player.root.position).y += 1.0;
           o.position.lerpVectors(u.from, target, k * k); o.scale.setScalar(1 - k * 0.95);
           if (k >= 1) { u.state = 'gone'; o.visible = false; }
         }

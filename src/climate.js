@@ -38,6 +38,8 @@ export function createClimate({ seed, modes, weather, ui, refreshEnv }) {
     /** pin a time of day ('dawn' | 'day' | 'dusk' | 'dark' | 'night'), or null to let the day turn again */
     pin(m) { pinned = m ? timeOf(m)[0] : null; last = null; envT = 99; step(0); },
     pinWeather(k) { weather.pin(k); step(0); },
+    /** walk together: catch up with a friend who has walked longer (the clock only moves forward) */
+    sync(t2) { if (typeof t2 === 'number' && t2 > t + 1) { t = t2; last = null; envT = 99; step(0); } },
     setSpeed(s) { speed = s; }, get speed() { return speed; },
     get pinned() { return pinned; }, get pinnedWeather() { return weather.pinned; },
     get time() { return last?.time ?? 'dusk'; }, get weather() { return weather.kindAt(t); },
