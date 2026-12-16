@@ -24,6 +24,9 @@ export async function openChannel(code, { relays = RELAYS, flushMs = 200, helloM
   const self = hex(crypto.getRandomValues(new Uint8Array(6)));
   const handlers = {}, seen = new Set(), sockets = [];
   let queue = [], partner = null, lastHeard = 0, lastSent = 0, closed = false, flushT = null;
+  const opened = now();
+  const stats = { sent: 0, got: 0, old: 0, bad: 0, mine: 0, other: 0, used: 0, relay: {}, said: [] };   // for debugging a walk
+  const others = new Map();   // sender → when last heard
 
   async function seal(obj) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -39,23 +42,30 @@ export async function openChannel(code, { relays = RELAYS, flushMs = 200, helloM
     const id = await sha(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content]));
     const msg = JSON.stringify(['EVENT', { ...ev, id: hex(id), sig: hex(await schnorr.signAsync(id, secretKey)) }]);
     for (const s of sockets) if (s.ws?.readyState === 1) s.ws.send(msg);
-    lastSent = Date.now();
+    lastSent = Date.now(); stats.sent++;
   }
-  async function receive(ev) {
+  async function receive(ev, url) {
     if (!ev || ev.kind !== kind || seen.has(ev.id)) return;
     seen.add(ev.id); if (seen.size > 2000) seen.clear();
-    let m; try { m = await open(ev.content); } catch { return; }   // not ours (wrong key)
-    if (!m || m.f === self) return;
-    if (partner && m.f !== partner) return;
-    const joined = !partner; partner = m.f; lastHeard = Date.now();
+    stats.got++; stats.relay[url] = (stats.relay[url] || 0) + 1;
+    if (ev.created_at < opened - 5) { stats.old++; return; }   // some relays keep and replay these: old news
+    let m; try { m = await open(ev.content); } catch { stats.bad++; return; }   // not ours (wrong key)
+    if (!m || m.f === self) { stats.mine++; return; }
+    const t = Date.now(); others.set(m.f, t);
+    // the partner is whoever is talking: if the one we had went quiet (a closed tab, a reload), the next one takes over
+    if (partner && m.f !== partner) { if (t - lastHeard < 3000) { stats.other++; return; } partner = null; }
+    const joined = !partner; partner = m.f; lastHeard = t; stats.used++;
     if (joined) onPeer?.(true);
     for (const [name, data] of m.m || []) for (const fn of handlers[name] || []) fn(data);
   }
   function connect(s) {
     if (closed) return;
     const ws = new WebSocket(s.url); s.ws = ws; const sub = 'lw' + self;
-    ws.onopen = () => { s.tries = 0; ws.send(JSON.stringify(['REQ', sub, { kinds: [kind], '#x': [topic], since: now() - 30 }])); };
-    ws.onmessage = (e) => { try { const d = JSON.parse(e.data); if (d[0] === 'EVENT' && d[1] === sub) receive(d[2]); } catch { /* not for us */ } };
+    ws.onopen = () => { s.tries = 0; ws.send(JSON.stringify(['REQ', sub, { kinds: [kind], '#x': [topic], since: now() - 5 }])); };
+    ws.onmessage = (e) => { try { const d = JSON.parse(e.data);
+      if (d[0] === 'EVENT' && d[1] === sub) receive(d[2], s.url);
+      else if ((d[0] === 'OK' && !d[2]) || d[0] === 'NOTICE' || d[0] === 'CLOSED') { stats.said.push(s.url.slice(6, 18) + ': ' + String(d[d.length - 1]).slice(0, 60)); if (stats.said.length > 8) stats.said.shift(); }
+    } catch { /* not for us */ } };
     ws.onclose = () => { if (!closed) setTimeout(() => connect(s), Math.min(30000, 1000 * 2 ** (s.tries++))); };
     ws.onerror = () => ws.close();
   }
@@ -73,6 +83,7 @@ export async function openChannel(code, { relays = RELAYS, flushMs = 200, helloM
   return {
     self, topic, kind,
     get peer() { return partner; },
+    stats,
     get relaysOpen() { return sockets.filter((s) => s.ws?.readyState === 1).length; },
     send(name, data) { queue.push([name, data]); if (!flushT) flushT = setTimeout(flush, Math.max(0, flushMs - (Date.now() - lastSent))); },
     /** replace any queued message of this kind (poses: only the newest matters) */

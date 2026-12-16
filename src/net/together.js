@@ -52,6 +52,7 @@ async function openLink(code) {
     on(n, fn) { act[n].onMessage(fn); ch.on(n, fn); },
     onChange(fn) { on.change.push(fn); }, onError(fn) { on.error.push(fn); },
     leave() { room.leave(); ch.close(); },
+    get stats() { return { ...ch.stats, open: ch.relaysOpen }; },
   };
   return link;
 }
@@ -96,6 +97,7 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
     if (s.seed !== String(seed)) { ui.toast('your friend is in another forest'); return; }
     if (s.epoch > epoch) { epoch = s.epoch; desktop.onRestart?.(true); }   // they started over: so do we
     else if (s.epoch < epoch) { link?.send('state', mine()); return; }       // we started over: they will follow
+    if (!friend.hero) link?.send('state', mine());   // first news from them: answer right away, so they see us without waiting
     friend.dress(s.hero);
     for (const i of s.gems) orbs.friendTake(i, (out) => friend.chest(out), fx.sparks);
     for (const i of s.lamps) modes.friendLamp(i);
@@ -169,6 +171,6 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
       }
       if ((stateT -= dt) <= 0) { stateT = relay ? 6 : 4; link.send('state', mine()); }
     },
-    debug: () => ({ code, peers: connected() ? 1 : 0, mode: link?.mode ?? 'none', epoch, friend: friend ? { here: friend.here, hero: friend.hero, x: +friend.root.position.x.toFixed(2), z: +friend.root.position.z.toFixed(2) } : null }),
+    debug: () => ({ code, peers: connected() ? 1 : 0, mode: link?.mode ?? 'none', epoch, net: link?.stats, friend: friend ? { here: friend.here, hero: friend.hero, x: +friend.root.position.x.toFixed(2), z: +friend.root.position.z.toFixed(2) } : null }),
   };
 }
