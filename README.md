@@ -9,13 +9,14 @@ crosses a stream on stepping stones and collects ten glowing gems and lights the
 
 ## Time of day, weather and stars
 
-Pick when you walk: **Dawn**, **Day**, **Dusk** or **Night**. The first three are calm walks in different light.
-**Night** has no moon: your staff is the only light, and it casts real shadows as you walk. You can throw little suns
+The day turns as you walk: dawn, day, dusk and night, about twelve minutes round. Each forest's seed decides the hour
+you arrive. Dawn, day and dusk are calm walks in different light. **Night** has no moon: your staff is the only light, and it casts real shadows as you walk. You can throw little suns
 that light up the area for a few seconds. You start with none: each gem you collect gives you one, and your staff holds
 more as you go.
 
-Each forest also has its weather (clear, mist or rain, with wind to match), picked by its seed; the pause menu changes
-the time and the weather at any point. Rain comes in showers that swell and ease, and you can hear it.
+The weather changes on its own too: spells of clear sky, mist or rain, a few minutes each, with wind to match. Rain
+comes in showers that swell and ease, and you can hear it. Both follow from the seed and the time played, so the same
+forest has the same sky for everyone (ready for walking together later).
 
 A walk earns up to three stars: ★ reach the clearing, ★ find all ten gems, ★ light all six lamp posts. The lamps start
 dark; walk up to one (or, at night, land a sun next to it) and it lights for good. Stand under the old tree in the
@@ -46,9 +47,8 @@ way. A seed whose first draft fails tries its next variant, so the same seed alw
 | Throw a sun (Night) | click to throw at the ring on the ground, or F | tap the ground, or ☀ |
 | Menu | Esc | ❚❚ button |
 
-Once you pick a mode, the game captures the mouse so moving it turns the camera, as in most third-person PC games.
-Esc gives the mouse back and opens the menu. From there you can resume, change the time of day (1–4) or the weather
-without losing your gems, switch character, get a new forest (N), change the mouse speed or invert it, turn the sound on
+Once the walk begins, the game captures the mouse so moving it turns the camera, as in most third-person PC games.
+Esc gives the mouse back and opens the menu. From there you can resume, switch character, get a new forest (N), change the mouse speed or invert it, turn the sound on
 or off (also M), or start over (R).
 
 The sound starts with your first click or tap. A GPU from the last few years helps, since the forest is dense and
@@ -77,12 +77,15 @@ npm run dev
 deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 Add `?seed=<anything>` to pick a forest (`?seed=classic` for the hand-made one), `?mode=dawn|day|dusk|night` to skip the
-title menu, `?weather=clear|mist|rain`, `?hero=witch` to play as the witch, and `?touch` to try the touch controls on a desktop.
+title menu and hold that time of day, `?weather=clear|mist|rain` to hold the weather, `?debug` for pause-menu buttons
+that pin the time (or keys 1–4) and the weather, with a fast-forward, `?hero=witch` to play as the witch, and `?touch` to try the touch controls on a desktop.
 
 `node tools/mapgen.mjs [first seed] [count] [out dir]` draws generated forests from above into a contact sheet
 (`index.html`), with the checker's notes, for reviewing seeds without playing them. The map code in `src/map/` is plain
 JavaScript with no DOM: `classic.js` (the hand-made map as data), `generate.js` (seed → map), `place.js` (map → where
 everything goes) and `validate.js` (is it playable).
+The sky follows the same idea: `src/timeofday.js` holds the looks and the day's schedule, `src/weather.js` the weather
+spells, and `src/climate.js` blends the two from the seed and the time played.
 
 The two characters are built from the KayKit models by `node tools/make-heroes.cjs <folder with Mage.glb and Rogue.glb> --write`
 (the witch is the rogue wearing the mage's hat and holding his staff, recoloured; both are trimmed to the animations the

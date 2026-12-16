@@ -45,43 +45,70 @@ export function createModes(ctx) {
   // dark-only objects live in the scene only in dark mode, so dusk is exactly the original (same lights, one shadow caster)
   const darkOnly = [spot, spot.target, ...suns.map((s) => s.g)];
   const lanternLights = () => points.lights.filter((s) => s.lantern);
-  lanternLights().forEach((s, j) => { s.li = j; s.lit = false; });   // every lamp starts dark: lighting them all is one of the three stars
+  lanternLights().forEach((s, j) => { s.li = j; });
+  const darkenLamps = () => lanternLights().forEach((s) => {   // every lamp starts dark: lighting them all is one of the three stars
+    s.lit = false; s.gain = 0; s.lantern.glass.emissiveIntensity = 0; s.lantern.sprite.material.opacity = 0;
+    const pi = poolInfo.lantern[s.li]; if (pi !== undefined) pools.userData.setStrength(pi, 0);
+  });
+  darkenLamps();
   let mode = 'dusk', time = 'dusk', charges = 0, cap = 0, rechargeT = 0, cooldown = 0, denyT = 0;
   bus.on('orb', ({ n }) => {
     const before = cap; cap = capacityFor(n); charges = Math.min(cap, charges + 1); if (charges >= cap) rechargeT = 0;
     if (mode === 'dark' && cap > before) ui.toast(before === 0 ? 'the gem\'s light stays in your staff: click to throw a little sun' : 'your staff can hold ' + cap + ' suns now');
   });
 
-  function setMode(m) {
-    [time, mode] = timeOf(m); const dark = mode === 'dark', L = PRESETS[time] || dusk;   // L: the calm look for this time (unused at night)
-    // sky, fog, ambient, sun/moon
-    scene.fog.color.set(dark ? '#000000' : L.fog); scene.fog.density = dark ? 0.05 : L.fogD;
-    domeU.zen.value.set(dark ? '#020309' : L.zen); domeU.mid.value.set(dark ? '#020207' : L.mid); domeU.hor.value.set(dark ? '#030308' : L.hor);
-    sky.userData.stars.material.uniforms.uDim.value = dark ? 0.35 : L.stars;
-    lights.hemi.intensity = dark ? 0.05 : L.hemi; lights.hemi.color.set(dark ? '#2a3050' : L.hemiSky); lights.hemi.groundColor.set(dark ? '#05070a' : L.hemiGround);
-    lights.moon.castShadow = !dark; lights.moon.intensity = dark ? 0 : L.moon; lights.moon.color.set(L.moonColor); lights.setDir(L.dir);
-    if (dark) { scene.remove(lights.moon); scene.add(...darkOnly); } else { scene.add(lights.moon); scene.remove(...darkOnly); }
-    lights.rim.color.set(dark ? '#ffbe7a' : L.rimColor); lights.rim.intensity = dark ? 2.2 : L.rim;   // the staff's glow on her back
-    water.material.envMapIntensity = dark ? 0.06 : L.env; if (!dark) ctx.refreshEnv?.();
-    fx.fireflies.visible = dark || L.fireflies;
-    // staff becomes the main light
-    player.staffLight.intensity = dark ? 5 : L.staff[0]; player.staffLight.distance = dark ? 7 : L.staff[1];
-    spot.intensity = dark ? 26 : 0;
-    for (const s of suns) { if (s.state !== 'idle') bus.emit('sunOut', { id: suns.indexOf(s) * 1000 + s.id, x: s.to.x, y: s.to.y, z: s.to.z }); s.state = 'idle'; s.g.visible = false; s.light.intensity = 0; pools.userData.setStrength(s.pool, 0); }
-    // bioluminescence stays, but faint; lanterns start dark (lit by the player)
-    glowUniforms.uDim.value = dark ? 0.18 : L.glowDim; fx.mist.userData.gain = dark ? 0.2 : L.mist;
-    scene.getObjectByName('wind')?.userData.setDim(dark ? 0.3 : L.motes);
-    for (const s of points.lights) {
-      if (s.lantern) { s.gain = s.lit ? 1 : 0; s.lantern.glass.emissiveIntensity = 6 * s.gain; s.lantern.sprite.material.opacity = 0.55 * s.gain; }   // lamps stay as she left them
-      else s.gain = dark ? 0.22 : L.glowLight;
+  // ---- the look: blended every frame by climate.js (time of day × weather); nothing here switches anything on or off ----
+  const C = (v) => (v?.isColor ? v.clone() : new THREE.Color(v));
+  const norm = (p) => ({ ...p, fog: C(p.fog), zen: C(p.zen), mid: C(p.mid), hor: C(p.hor), hemiSky: C(p.hemiSky), hemiGround: C(p.hemiGround),
+    moonColor: C(p.moonColor), rimColor: C(p.rimColor), dir: [...p.dir], staff: [...p.staff], fireflies: p.fireflies ? 1 : 0 });
+  const looks = { dawn: norm(PRESETS.dawn), day: norm(PRESETS.day), dusk: norm(dusk), night: norm(PRESETS.night) };
+  const GREY = new THREE.Color('#5d6470'), clamp01 = (v) => Math.max(0, Math.min(1, v));
+  /** blend two looks (k from a to b) into out */
+  function lerpLook(a, b, k, out = {}) {
+    for (const key in a) {
+      const x = a[key], y = b[key];
+      if (x?.isColor) (out[key] ??= new THREE.Color()).copy(x).lerp(y, k);
+      else if (Array.isArray(x)) out[key] = x.map((v, i) => v + (y[i] - v) * k);
+      else if (typeof x === 'number') out[key] = x + (y - x) * k;
     }
-    poolInfo.glow.forEach((i) => pools.userData.setStrength(i, poolInfo.base[i] * (dark ? 0.28 : L.pool)));
-    lanternLights().forEach((s) => { const pi = poolInfo.lantern[s.li]; if (pi !== undefined) pools.userData.setStrength(pi, poolInfo.base[pi] * s.gain); });
-    post.vignette.darkness = dark ? 0.7 : L.vignette; post.bloom.intensity = dark ? 1.6 : L.bloom;
-    cooldown = 0;   // charges and capacity carry over: they come from the orbs
-    ui.setMode(mode); ui.setCharges(charges, 0, cap);
+    return out;
+  }
+  /** L: a blended look; night: how much of it is night (0..1); W: the weather's mix (weather.js) */
+  function applyLook(L, night, W) {
+    const lit = 1 - night;   // clouds grey the sky only while there is daylight to grey
+    scene.fog.color.copy(L.fog).lerp(GREY, W.grey * lit); scene.fog.density = L.fogD * W.fog;
+    domeU.zen.value.copy(L.zen).lerp(GREY, W.grey * 0.6 * lit); domeU.mid.value.copy(L.mid).lerp(GREY, W.grey * lit); domeU.hor.value.copy(L.hor).lerp(GREY, W.grey * lit);
+    sky.userData.stars.material.uniforms.uDim.value = L.stars * (1 - W.grey);
+    lights.hemi.intensity = L.hemi * (0.6 + 0.4 * W.light); lights.hemi.color.copy(L.hemiSky); lights.hemi.groundColor.copy(L.hemiGround);
+    lights.moon.intensity = L.moon * W.light * clamp01(1 - 2 * night); lights.moon.color.copy(L.moonColor); lights.setDir(L.dir);
+    lights.rim.color.copy(L.rimColor); lights.rim.intensity = L.rim;   // the staff's glow on her back
+    water.material.envMapIntensity = L.env; fx.fireflies.visible = L.fireflies > 0.5;
+    player.staffLight.intensity = L.staff[0]; player.staffLight.distance = L.staff[1];
+    spot.intensity = 26 * clamp01(2 * night - 1);   // the staff's shadow-casting light comes up as the night deepens
+    glowUniforms.uDim.value = L.glowDim; fx.mist.userData.gain = L.mist * W.mist;
+    scene.getObjectByName('wind')?.userData.setDim(L.motes);
+    for (const s of points.lights) if (!s.lantern) s.gain = L.glowLight;
+    poolInfo.glow.forEach((i) => pools.userData.setStrength(i, poolInfo.base[i] * L.pool));
+    post.vignette.darkness = L.vignette; post.bloom.intensity = L.bloom;
+  }
+  /** the gameplay side, switched only when it changes: night = the staff's spotlight and the suns */
+  function setGameplay(m, t) {
+    if (m !== mode) {
+      mode = m; const dark = mode === 'dark';
+      lights.moon.castShadow = !dark;
+      if (dark) { scene.remove(lights.moon); scene.add(...darkOnly); }
+      else {
+        scene.add(lights.moon); scene.remove(...darkOnly);
+        for (const s of suns) { if (s.state !== 'idle') bus.emit('sunOut', { id: suns.indexOf(s) * 1000 + s.id, x: s.to.x, y: s.to.y, z: s.to.z }); s.state = 'idle'; s.g.visible = false; s.light.intensity = 0; pools.userData.setStrength(s.pool, 0); }
+      }
+      cooldown = 0;   // charges and capacity carry over: they come from the gems
+      ui.setMode(mode); ui.setCharges(charges, 0, cap);
+    }
+    time = t;
     bus.emit('mode', { mode, time });
   }
+  // the old switch, for tests and the debug buttons (main.js routes it through climate.js, which pins the time)
+  function setMode(m) { const [t, md] = timeOf(m); const L = looks[t]; applyLook(L, t === 'night' ? 1 : 0, { fog: 1, grey: 0, light: 1, mist: 1 }); setGameplay(md, t); }
 
   // ---- throwing ----
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -194,8 +221,8 @@ export function createModes(ctx) {
   }
 
   return {
-    setMode, update, throwAt, throwAhead, get mode() { return mode; }, get time() { return time; },
-    restart() { charges = 0; cap = 0; rechargeT = 0; cooldown = 0; lanternLights().forEach((s) => { s.lit = false; }); ui.setLamps(0, lanternLights().length); setMode(mode); },   // suns back to none, lamps dark again
+    setMode, applyLook, setGameplay, lerpLook, looks, update, throwAt, throwAhead, get mode() { return mode; }, get time() { return time; },
+    restart() { charges = 0; cap = 0; rechargeT = 0; cooldown = 0; darkenLamps(); ui.setLamps(0, lanternLights().length); },   // suns back to none, lamps dark again
     get lamps() { const l = lanternLights(); return { lit: l.filter((s) => s.lit).length, total: l.length }; },
     throwAtAim,
     state: () => ({ mode, charges, capacity: cap, cooldown: +cooldown.toFixed(2), active: suns.filter((s) => s.state !== 'idle').length,

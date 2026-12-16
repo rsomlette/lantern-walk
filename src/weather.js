@@ -1,14 +1,18 @@
-// Weather on top of the time of day: clear, mist or rain, each with its own wind. Every forest's seed picks one
-// (layout.weather); the pause menu and ?weather= change it. Applied after the time of day's look (on every `mode`
-// event), so any time × any weather works. Rain: GPU-only streaks in a box that follows the camera, slanted by the
-// gust where each drop falls; wet ground; a rougher stream; a rain bed in the soundscape (the `weather` event).
+// Weather: spells of clear, mist or rain (each with its own wind) that come and go on their own, 1½–4 minutes each,
+// blending over ~35 s. The forest's seed decides the whole sequence (it starts with layout.weather), so it is the same
+// for everyone in that forest: a function of seed and time played. ?weather= (or the debug buttons) pins one.
+// mix(t) gives the blend that climate.js lays over the time of day; update() drives the rain itself: GPU-only streaks
+// in a box that follows the camera, slanted by the gust where each drop falls; wet ground; a rougher stream.
 import * as THREE from 'three';
 import { bus } from './events.js';
 import { wind, GUST_GLSL, WIND_DIR } from './wind.js';
+import { rng } from './util.js';
+import { seedHash } from './map/generate.js';
 
 export const WEATHERS = ['clear', 'mist', 'rain'];
 export const WEATHER_LABEL = { clear: '☀️ Clear', mist: '🌫️ Mist', rain: '🌧️ Rain' };
-const LOOK = {   // multipliers / mixes applied over the time of day
+export const WEATHER_WORDS = { clear: 'the sky is clear', mist: 'mist hangs between the trees', rain: 'a soft rain is falling' };
+export const LOOK = {   // multipliers / mixes applied over the time of day
   clear: { fog: 1, grey: 0, light: 1, mist: 1, wind: 1, rain: 0 },
   mist: { fog: 1.9, grey: 0.25, light: 0.7, mist: 2.6, wind: 0.6, rain: 0 },
   rain: { fog: 1.35, grey: 0.45, light: 0.55, mist: 1.3, wind: 1.7, rain: 1 },
@@ -48,36 +52,46 @@ function buildRain(count) {
   return lines;
 }
 
-export function createWeather({ scene, camera, modes, lights, sky, fx, water, terrain, initial = 'clear', touch = false }) {
+/** the forest's weather spells: [{ kind, at }] from its seed, starting with `first`; about two hours' worth */
+function spells(seed, first) {
+  const R = rng((seedHash(seed) ^ 0x3ea7e4) >>> 0), out = [{ kind: first, at: 0 }]; let at = 0, kind = first;
+  while (at < 7200) {
+    at += 100 + R() * 130;
+    const r = R(); kind = kind === 'clear' ? (r < 0.3 ? 'clear' : r < 0.65 ? 'mist' : 'rain') : (r < 0.7 ? 'clear' : r < 0.85 ? 'mist' : 'rain');
+    out.push({ kind, at });
+  }
+  return out;
+}
+const BLEND = 35;
+
+export function createWeather({ scene, camera, water, terrain, seed, initial = 'clear', touch = false }) {
   const rain = buildRain(touch ? 2500 : 6000); scene.add(rain);
   const ground = terrain.getObjectByName('terrain')?.material, dry = ground ? { rough: ground.roughness, color: ground.color.clone() } : null;
   const nm = water.material.normalScale.clone();
-  const domeU = sky.userData.dome.material.uniforms;
-  let kind = WEATHERS.includes(initial) ? initial : 'clear', amount = 0, t = 0;
-
-  function apply() {   // after the time of day has set its look
-    const L = LOOK[kind], night = modes.mode === 'dark';
-    scene.fog.density *= L.fog;
-    if (!night) { scene.fog.color.lerp(GREY, L.grey); for (const k of ['zen', 'mid', 'hor']) domeU[k].value.lerp(GREY, L.grey * (k === 'zen' ? 0.6 : 1)); }
-    lights.moon.intensity *= L.light; lights.hemi.intensity *= 0.6 + 0.4 * L.light;
-    fx.mist.userData.gain = (fx.mist.userData.gain ?? 1) * L.mist;
-    wind.uniforms.uWind.value = L.wind;
-    if (ground) { ground.roughness = L.rain ? 0.55 : dry.rough; ground.color.copy(dry.color).multiplyScalar(L.rain ? 0.78 : 1); }
-    water.material.normalScale.copy(nm).multiplyScalar(L.rain ? 1.9 : 1);
-    rain.visible = L.rain > 0;
-    bus.emit('weather', { kind, rain: L.rain, wind: L.wind, mist: kind === 'mist' ? 1 : 0 });
-  }
-  bus.on('mode', () => apply());   // the time of day just reset the look: lay the weather over it again
-
+  const plan = spells(seed, WEATHERS.includes(initial) ? initial : 'clear');
+  let pinned = null, amount = 0, last = null;
+  const at = (t) => { let i = 0; while (i < plan.length - 1 && plan[i + 1].at <= t) i++; return i; };
+  const mixOf = (a, b, k) => { const o = {}; for (const key in LOOK.clear) o[key] = LOOK[a][key] + (LOOK[b][key] - LOOK[a][key]) * k; return o; };
   return {
-    get kind() { return kind; }, get rain() { return rain.visible ? amount : 0; },
-    set(k) { if (!WEATHERS.includes(k)) return; kind = k; modes.setMode(modes.time === 'night' ? 'dark' : modes.time); },   // re-applies via the mode event
-    update(dt) {
-      t += dt;
-      // showers come and go: the rain swells and eases over a couple of minutes
-      const target = LOOK[kind].rain * (0.55 + 0.45 * Math.sin(t * 0.05) * Math.sin(t * 0.017 + 1));
+    /** the weather that rules at play time t (the one blending in counts once it is halfway) */
+    kindAt(t) { if (pinned) return pinned; const i = at(t), k = i ? (t - plan[i].at) / BLEND : 1; return k < 0.5 ? plan[i - 1].kind : plan[i].kind; },
+    /** the blend of weather looks at play time t */
+    mix(t) {
+      if (pinned) return mixOf(pinned, pinned, 0);
+      const i = at(t), k = i ? Math.min(1, (t - plan[i].at) / BLEND) : 1, s = k * k * (3 - 2 * k);
+      return mixOf(i ? plan[i - 1].kind : plan[0].kind, plan[i].kind, s);
+    },
+    pin(kind) { pinned = WEATHERS.includes(kind) ? kind : null; },
+    get pinned() { return pinned; }, get rain() { return rain.visible ? amount : 0; },
+    /** W: this frame's mix; t: play time (showers swell and ease within a rainy spell) */
+    update(dt, t, W) {
+      const target = W.rain * (0.55 + 0.45 * Math.sin(t * 0.05) * Math.sin(t * 0.017 + 1));
       amount += (target - amount) * Math.min(1, dt * 0.5);
-      rain.material.uniforms.uAmount.value = amount; rain.material.uniforms.uCam.value.copy(camera.position);
+      rain.visible = amount > 0.01; rain.material.uniforms.uAmount.value = amount; rain.material.uniforms.uCam.value.copy(camera.position);
+      wind.uniforms.uWind.value = W.wind;
+      if (ground) { ground.roughness = dry.rough + (0.55 - dry.rough) * W.rain; ground.color.copy(dry.color).multiplyScalar(1 - 0.22 * W.rain); }
+      water.material.normalScale.copy(nm).multiplyScalar(1 + 0.9 * W.rain);
+      const kind = this.kindAt(t); if (kind !== last) { last = kind; bus.emit('weather', { kind }); }
     },
   };
 }

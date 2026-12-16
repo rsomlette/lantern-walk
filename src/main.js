@@ -8,7 +8,8 @@ import { generateMap, randomSeed } from './map/generate.js';
 import { placeWorld } from './map/place.js';
 import { setupForestUI } from './forest.js';
 import { createScore } from './score.js';
-import { createWeather, WEATHERS, WEATHER_LABEL } from './weather.js';
+import { createWeather, WEATHERS } from './weather.js';
+import { createClimate } from './climate.js';
 import { buildWorld, glowUniforms } from './world.js';
 import { FOG, buildSky, skyEnvMap, buildLights, buildLanterns, buildPointLights, buildPools, lightTime } from './lighting.js';
 import { buildFireflies, buildMist, buildSparks, buildDust } from './fx.js';
@@ -116,8 +117,15 @@ async function start() {
   const post = buildPost(renderer, scene, camera, { dof: !isTouch() }), { composer } = post;
   const refreshEnv = () => { const old = water.material.envMap; water.material.envMap = skyEnvMap(renderer, sky); if (old !== water.material.envMap) old?.dispose?.(); };   // reflections follow the sky
   const modes = createModes({ refreshEnv, scene, camera, dom: renderer.domElement, player, world, lights, points, lanterns, pools, poolInfo, sky, water, fx, glowUniforms, post, ui });
-  const wq = new URLSearchParams(location.search).get('weather');
-  const weather = createWeather({ scene, camera, modes, lights, sky, fx, water, terrain: scene.getObjectByName('terrain').parent, initial: WEATHERS.includes(wq) ? wq : layout.weather, touch: isTouch() });
+  // the day turns and the weather changes on their own (climate.js); ?mode= / ?time= and ?weather= pin them (tests, ?debug)
+  const seedName = layout === classic ? 'classic' : seed, params = new URLSearchParams(location.search);
+  const weather = createWeather({ scene, camera, water, terrain: scene.getObjectByName('terrain').parent, seed: seedName, initial: layout.weather, touch: isTouch() });
+  const climate = createClimate({ seed: seedName, modes, weather, ui, refreshEnv });
+  modes.setMode = (m) => climate.pin(m);   // a chosen time pins the clock
+  Object.defineProperty(modes, 'pinned', { get: () => climate.pinned });
+  const pinTime = params.get('mode') || params.get('time'), pinW = params.get('weather');
+  if (WEATHERS.includes(pinW)) climate.pinWeather(pinW);
+  if (['dawn', 'day', 'dusk', 'dark', 'night'].includes(pinTime)) climate.pin(pinTime); else climate.reset();
 
   let desktop = { paused: false, start() {} };
   // ---- sound: one AudioContext, unlocked by the first click/key; M mutes ----
@@ -150,7 +158,7 @@ async function start() {
     if (desktop.paused) { clock.getDelta(); return; }   // paused: nothing moves; the canvas keeps the last frame
     const dt = Math.min(clock.getDelta(), 0.05); t += dt;
     wind.uniforms.uTime.value = t; glowUniforms.uTime.value = t; lightTime.value = t;
-    player.update(dt); modes.update(t, dt); weather.update(dt); interactions.update(t, dt); critters.update(t, dt);
+    player.update(dt); modes.update(t, dt); climate.update(dt); interactions.update(t, dt); critters.update(t, dt);
     if (post.dof) post.dof.target.set(player.root.position.x, player.root.position.y + 1.0, player.root.position.z);
     camera.getWorldDirection(fwd); audio.setListener(camera.position.x, camera.position.y, camera.position.z, fwd.x, fwd.y, fwd.z);
     { const pp = player.root.position, ns = nearestStream(pp.x, pp.z);
@@ -170,7 +178,7 @@ async function start() {
   window.__game = { tickGust: () => tick.gust ?? null, critters: () => critters.debug(), spawnFox: (x, z, h) => critters.spawnFox(x, z, h), setView: (y, p) => player.setView(y, p), peek: (f, t) => { peek = f ? { from: new THREE.Vector3(...f), to: new THREE.Vector3(...t) } : null; },
     renderer, scene, camera, composer, player: player.root, get mixer() { return player.mixer; }, hero: () => heroes.current, chooseHero: (n) => heroes.choose(n), orbs: orbs.orbs,
     collected: () => orbs.collected, teleport: (x, z) => player.teleport(x, z), world, stepFrom: player.stepFrom,
-    layout, mapReport: map.report || null, stars: () => score.stars, weather,
+    layout, mapReport: map.report || null, stars: () => score.stars, weather, climate,
     streamLine: () => { const out = []; for (let s = 0; s <= streamLength(); s += 2) { const p = streamAt(s); out.push([+p.x.toFixed(2), +p.z.toFixed(2)]); } return out; },   // for the grader
     pathPoints: pathCurve.getSpacedPoints(40).map((v) => [v.x, v.z]),
     info: { trees: world.treeCount, glowingMushrooms: world.glowCount }, ready: true,
@@ -180,22 +188,27 @@ async function start() {
   desktop = setupDesktop({ dom: renderer.domElement, player, modes, audio, ui });
   // restart: everything back to the start of the walk, same mode and character, no reload
   desktop.onRestart = () => {
-    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); player.reset(...layout.start, heading);
+    orbs.reset(); ui.reset(orbs.orbs.length); modes.restart(); climate.reset(); player.reset(...layout.start, heading);
     flareT = -1; score.reset(); glowUniforms.uBoostRing.value = 1; points.flare = 1;
     bus.emit('restart', {});
   };
   setupGamepad({ player, modes, desktop, ui, unlock, audio });
   const heroes = setupHeroes({ player, ui, hero, gltf: mageGltf });
   score = createScore({ layout, player, orbs, modes, ui, desktop }); ui.setLamps(0, world.lanternSpots.length);
-  setupForestUI({ layout, seed: layout === classic ? 'classic' : seed, hero: () => heroes.current, weather });
+  setupForestUI({ layout, seed: seedName, hero: () => heroes.current, climate, debug: params.has('debug') });
   ui.progress(0.96, 'waking the fireflies'); await frame();
-  await renderer.compileAsync(scene, camera).catch(() => {});   // compile shaders now, not as a freeze on the first frame
+  // compile shaders now, not as a freeze on the first frame, for both the day lights and the night ones (the night
+  // switches the moon off and the staff's spotlight on: other lights, other shader variants)
+  const was = [modes.mode, modes.time]; modes.setGameplay(was[0] === 'dark' ? 'dusk' : 'dark', was[0] === 'dark' ? 'dusk' : 'night');
+  await renderer.compileAsync(scene, camera).catch(() => {});
+  modes.setGameplay(...was);
+  await renderer.compileAsync(scene, camera).catch(() => {});
   await frame(); await frame();                                  // the first real frames (post-processing compiles here)
   ui.ready(); sessionStorage.removeItem('lw-retried');
-  // ?mode=dawn|day|dusk|dark (or night) skips the title menu (used by the automated tests)
+  // ?mode=dawn|day|dusk|dark (or night) skips the title menu and pins the time of day (used by the automated tests)
   const q = new URLSearchParams(location.search).get('mode') || new URLSearchParams(location.search).get('time');
-  if (['dawn', 'day', 'dusk', 'dark', 'night'].includes(q)) { modes.setMode(q); desktop.start(); score.reset(); }
-  else { player.locked = true; ui.chooseMode().then((m) => { modes.setMode(m); player.locked = false; desktop.start(); score.reset(); }); }
+  if (['dawn', 'day', 'dusk', 'dark', 'night'].includes(q)) { desktop.start(); score.reset(); climate.begin(); }
+  else { player.locked = true; ui.waitForStart().then(() => { player.locked = false; desktop.start(); score.reset(); climate.reset(); climate.begin(); }); }
 }
 start().catch((e) => {
   console.error(e);

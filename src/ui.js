@@ -32,14 +32,13 @@ export function createUI() {
     setCharges(n, progress, max) { const sb = document.querySelector('.tsun'); if (sb) sb.dataset.n = n; dots.forEach((d, i) => { d.style.display = i < max ? '' : 'none'; d.classList.toggle('full', i < n); d.style.setProperty('--fill', i === n ? progress.toFixed(3) : i < n ? 1 : 0); }); },
     deny() { charges.classList.remove('deny'); void charges.offsetWidth; charges.classList.add('deny'); },
     toast(text, ms = 1800) { toast.textContent = text; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), ms); },
-    // title menu: resolves with the chosen mode
-    chooseMode() {
+    // title menu: one button; resolves when the walk begins (the time of day and the weather come on their own)
+    waitForStart() {
       menu.classList.add('show'); document.body.classList.add('menu-open'); hint.style.opacity = '0';
       return new Promise((done) => {
-        const pick = (m) => { removeEventListener('keydown', onKey); menu.classList.remove('show'); document.body.classList.remove('menu-open'); done(m); };
-        const order = ['dawn', 'day', 'dusk', 'dark'];   // keys 1–4; 'dark' is night
-        const onKey = (e) => { const k = /^(?:Digit|Numpad)([1-4])$/.exec(e.code); if (k) pick(order[k[1] - 1]); };
-        for (const id of order) $(id).onclick = () => pick(id); addEventListener('keydown', onKey);
+        const go = () => { removeEventListener('keydown', onKey); menu.classList.remove('show'); document.body.classList.remove('menu-open'); done(); };
+        const onKey = (e) => { if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') { e.preventDefault(); go(); } };
+        $('begin').onclick = go; addEventListener('keydown', onKey);
       });
     },
   };

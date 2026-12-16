@@ -43,7 +43,7 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
 
   // ---- pause menu ----
   function refresh() {
-    for (const b of menu.querySelectorAll('[data-mode]')) b.classList.toggle('current', b.dataset.mode === (modes.time === 'night' ? 'dark' : modes.time));
+    for (const b of menu.querySelectorAll('[data-mode]')) b.classList.toggle('current', !!modes.pinned && b.dataset.mode === (modes.time === 'night' ? 'dark' : modes.time));
     soundBtn.querySelector('span').textContent = audio?.muted ? 'off' : 'on';
   }
   const title = menu.querySelector('h2'), resumeLabel = resumeBtn.innerHTML, restartLabel = $('restart').innerHTML;
@@ -83,7 +83,7 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     if (!state.paused && !state.ended) return;
     if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); state.ended ? restartNow() : resume(); }
     if (e.code === 'KeyR') restartNow();
-    { const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code); if (n) { modes.setMode(['dawn', 'day', 'dusk', 'dark'][n[1] - 1]); refresh(); } }
+    if (document.body.classList.contains('debug')) { const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code); if (n) { modes.setMode(['dawn', 'day', 'dusk', 'dark'][n[1] - 1]); refresh(); } }   // ?debug only
     if (e.code === 'KeyM') setTimeout(refresh, 0);   // main.js toggles the sound
   });
   resumeBtn.onclick = () => resume();

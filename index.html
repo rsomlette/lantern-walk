@@ -46,6 +46,11 @@
       text-shadow: 0 0 22px rgba(255,200,90,.6), 0 0 60px rgba(200,120,255,.45); }
     #menu p.sub { margin: 0 0 34px; text-align: center; color: #c9b8ff; letter-spacing: 1.5px; }
     #menu .cards { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; } #menu .cards button { width: 205px; }
+    #menu #begin { width: min(440px, 86vw); } #menu #begin .now-words { font-size: 15px; color: #ffe2b0; margin-bottom: 8px; display: block; }
+    #pause .now { margin: 0 0 8px; color: #ffe2b0; text-align: center; }
+    body:not(.debug) .debug-only { display: none !important; }
+    .debugbar { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 12px; color: #a99cc8; margin: 0 0 6px; }
+    .debugbar b { color: #ff9ad0; text-transform: uppercase; letter-spacing: .08em; } .debugbar .clock { font-variant-numeric: tabular-nums; min-width: 9em; }
     #pause .times button { font-size: 13px; padding-left: 6px; padding-right: 6px; } #pause .times kbd { display: none; }
     /* character choice */
     #menu .heroes { display: flex; gap: 10px; justify-content: center; align-items: center; margin: -14px 0 26px; color: #c9b8ff; letter-spacing: 1px; font-size: 15px; }
@@ -150,10 +155,7 @@
         <div class="forest"><span>🌲 <b class="forest-name"></b> <small class="forest-seed"></small> · <small class="forest-weather"></small></span><button class="newforest">↻ New forest</button><button class="oldwood">The old wood</button></div>
         <div class="heroes"><span>Play as</span><button data-hero="Mage">🧙‍♂️ the Mage</button><button data-hero="Witch">🧙‍♀️ the Witch</button></div>
         <div class="cards">
-          <button id="dawn"><kbd>1</kbd><span class="ic">🌅</span><b>Dawn</b><small>Mist on the path, a pink sky, the last fireflies going to sleep.</small></button>
-          <button id="day"><kbd>2</kbd><span class="ic">☀️</span><b>Day</b><small>Sunlight through the leaves. Easy to see, easy to wander.</small></button>
-          <button id="dusk"><kbd>3</kbd><span class="ic">🌆</span><b>Dusk</b><small>Twilight: glowing mushrooms, fireflies, lamps to light along the path.</small></button>
-          <button id="dark"><kbd>4</kbd><span class="ic">🌑</span><b>Night</b><small>No moon. Your staff is the only light. Each gem fills it with a little sun to throw where the ring is (click or F).</small></button>
+          <button id="begin"><kbd>Enter</kbd><span class="ic now-icon">🌆</span><b>Begin the walk</b><small class="now-words">dusk is falling</small><small class="goal">Find the clearing, the 10 gems and the 6 lamp posts. The day turns as you walk; at night your staff is the only light, and each gem gives it a little sun to throw (click or F).</small></button>
         </div>
       </div>
     </div>
@@ -163,17 +165,20 @@
         <h2>Paused</h2>
         <p id="pause-end"></p>
         <button id="resume" class="primary">▶&nbsp; Resume <kbd>Enter</kbd></button>
-        <div class="modes times"><button data-mode="dawn">🌅 Dawn <kbd>1</kbd></button><button data-mode="day">☀️ Day <kbd>2</kbd></button><button data-mode="dusk">🌆 Dusk <kbd>3</kbd></button><button data-mode="dark">🌑 Night <kbd>4</kbd></button></div>
+        <p class="now"><span class="now-icon"></span> <span class="now-words"></span></p>
+        <div class="debug-only debugbar"><b>debug</b> <span class="clock"></span><button class="letrun">▶ let the day run</button><button class="ffwd">⏩ ×1</button></div>
+        <div class="modes times debug-only"><button data-mode="dawn">🌅 Dawn <kbd>1</kbd></button><button data-mode="day">☀️ Day <kbd>2</kbd></button><button data-mode="dusk">🌆 Dusk <kbd>3</kbd></button><button data-mode="dark">🌑 Night <kbd>4</kbd></button></div>
         <div class="modes"><button data-hero="Mage">🧙‍♂️ Mage</button><button data-hero="Witch">🧙‍♀️ Witch</button></div>
         <div class="forest"><span>🌲 <b class="forest-name"></b> <small class="forest-seed"></small></span><button class="newforest">↻ New forest <kbd>N</kbd></button></div>
-        <div class="modes weather"><button data-weather="clear">☀️ Clear</button><button data-weather="mist">🌫️ Mist</button><button data-weather="rain">🌧️ Rain</button></div>
+        <div class="modes weather debug-only"><button data-weather="clear">☀️ Clear</button><button data-weather="mist">🌫️ Mist</button><button data-weather="rain">🌧️ Rain</button></div>
         <div class="opts mouse-only">
           <label>Mouse speed <input id="sens" type="range" min="0.3" max="2.5" step="0.05" /></label>
           <label class="check"><input id="invert" type="checkbox" /> Invert mouse up/down</label>
         </div>
         <div class="row"><button id="sound">Sound: <span>on</span> <kbd>M</kbd></button><button id="restart">↺&nbsp; Restart <kbd>R</kbd></button></div>
         <p id="pause-note"></p>
-        <p class="keys mouse-only">Mouse: look · WASD: move · Shift: run · Space: jump · wheel: zoom · click or F: throw a sun (Night) · 1–4: time of day · N: new forest · R: restart · Esc: this menu</p>
+        <p class="keys mouse-only debug-only">Debug: 1–4 pin the time of day · the buttons above pin the weather</p>
+        <p class="keys mouse-only">Mouse: look · WASD: move · Shift: run · Space: jump · wheel: zoom · click or F: throw a sun (Night) · N: new forest · R: restart · Esc: this menu</p>
       </div>
     </div>
     <div id="loading"><div class="title">entering the forest…</div><div class="track"><div id="load-bar"></div></div><div class="sub"><span id="load-label">gathering the trees</span><span id="load-pct">0%</span></div></div>
