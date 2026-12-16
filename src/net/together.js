@@ -2,7 +2,8 @@
 // Trystero finds the other browser through public Nostr relays (only the handshake goes through them, encrypted with
 // the room code); after that everything goes directly between the two browsers over WebRTC.
 //
-// The forest is the same because the seed is in the link; the sky is the same because it only depends on the seed and
+// The link is only a room code: whoever opens it connects first and gets the forest's seed from their friend
+// (seedFromFriend), and keeps their own character. The forest is then the same because the seed is; the sky is the same because it only depends on the seed and
 // how long the walk has been going. So the two players only exchange:
 //   pose   [x, y, z, facing, anim, anim speed], ~12 a second
 //   state  { v, seed, epoch, t, gems, lamps, hero }: on joining and every few seconds. Merged, not obeyed: a gem or a
@@ -13,6 +14,28 @@
 import { createFriend, ANIMS } from './friend.js';
 
 const APP = 'lantern-walk/rsomlette.github.io', V = 1;
+const ACTIONS = ['pose', 'state', 'gem', 'lamp', 'sun', 'restart', 'forest'];
+let early = null;   // a room opened before the forest was built (an invite link that has no seed)
+async function openRoom(code) {
+  const { joinRoom } = await import('trystero');
+  const room = joinRoom({ appId: APP, password: code, identity: 'none', maxUsers: 2 }, code);   // walks are for two
+  const act = {}; for (const n of ACTIONS) act[n] = room.makeAction(n);
+  const peers = new Set(); room.onPeerJoin(({ peerId }) => peers.add(peerId)); room.onPeerLeave(({ peerId }) => peers.delete(peerId));
+  return { code, room, act, peers };
+}
+/**
+ * An invite link is just ?room=…: the forest comes from the friend. Connect before building anything and wait for
+ * their seed. onSlow(alone) is called after a while with a function that gives up and walks a forest of one's own.
+ */
+export async function seedFromFriend(code, { onSlow, onError } = {}) {
+  early = await openRoom(code);
+  early.room.onError?.((e) => onError?.(e));
+  return new Promise((resolve) => {
+    let done = false; const finish = (s) => { if (!done) { done = true; resolve(String(s)); } };
+    early.act.state.onMessage((s) => { if (s?.v === V && s.seed) finish(s.seed); });
+    setTimeout(() => { if (!done) onSlow?.(finish); }, 12000);
+  });
+}
 const roomCode = () => { const a = new Uint8Array(8); crypto.getRandomValues(a); return [...a].map((b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join(''); };
 
 export function setupTogether({ seed, scene, renderer, camera, world, player, heroes, orbs, modes, climate, ui, fx, desktop }) {
@@ -23,7 +46,7 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
   const els = { box: document.querySelector('.together'), status: document.querySelector('.together-status'), link: document.querySelector('.together-link'),
     invite: document.getElementById('invite'), leave: document.getElementById('leave-room'), pill: document.getElementById('friendpill') };
 
-  const linkFor = (c) => { const q = new URLSearchParams(location.search); q.set('room', c); q.delete('mode'); q.delete('time'); return `${location.origin}${location.pathname}?${q}`; };
+  const linkFor = (c) => `${location.origin}${location.pathname}?room=${c}`;   // just the room: the forest comes from you, the character is theirs
   function show(status) {
     if (els.status) els.status.textContent = status;
     if (els.link) { els.link.hidden = !code; if (code) els.link.value = linkFor(code); }
@@ -49,11 +72,9 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
   async function join(c) {
     if (room) return;
     code = c; show('finding your friend…');
-    const { joinRoom } = await import('trystero');
-    room = joinRoom({ appId: APP, password: c, identity: 'none', maxUsers: 2 }, c);   // walks are for two
+    const r = early?.code === c ? early : await openRoom(c); early = null;
+    room = r.room; act = r.act; peers = r.peers.size;   // (a friend may already be here: the room was opened early)
     friend ||= createFriend({ scene, renderer, camera, world });
-    const mk = (n) => room.makeAction(n);
-    act = { pose: mk('pose'), state: mk('state'), gem: mk('gem'), lamp: mk('lamp'), sun: mk('sun'), restart: mk('restart'), forest: mk('forest') };
     act.pose.onMessage((p) => friend.pose(p));
     act.state.onMessage(merge);
     act.gem.onMessage(({ e, i }) => { if (e === epoch) orbs.friendTake(i, (out) => friend.chest(out), fx.sparks); });
@@ -64,7 +85,8 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
     room.onPeerJoin(() => { peers++; show('your friend is here ✨'); ui.toast('your friend joined you', 3000); act.state.send(mine()); });
     room.onPeerLeave(() => { peers = Math.max(0, peers - 1); friend.gone(); show(peers ? 'your friend is here ✨' : 'your friend left · the link still works'); if (!peers) ui.toast('your friend left'); });
     room.onError?.((e) => { console.warn('together:', e); show(e?.code === 'room-full' ? 'this walk already has two people in it' : 'could not connect: ' + (e?.message || e?.code || 'unknown error')); });
-    if (!peers) show(copied ? COPIED : 'waiting for your friend… send them the link');
+    if (peers) { show('your friend is here ✨'); act.state.send(mine()); }
+    else show(copied ? COPIED : 'waiting for your friend… send them the link');
   }
   function leave() {
     room?.leave(); room = null; peers = 0; code = null; friend?.gone();

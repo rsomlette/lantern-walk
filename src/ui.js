@@ -20,6 +20,13 @@ export function createUI() {
   requestAnimationFrame(ease);
   return {
     // loading screen: progress(target, label) sets where the bar is heading; it eases there every frame, so it never jumps
+    /** a question on the loading screen (finding a friend): text and one button; null removes it */
+    loadingChoice(text, label, onPick) {
+      document.getElementById('load-choice')?.remove(); if (!text) return;
+      const box = Object.assign(document.createElement('div'), { id: 'load-choice' }); box.append(text + ' ');
+      if (label) { const b = Object.assign(document.createElement('button'), { textContent: label }); b.onclick = () => { box.remove(); onPick(); }; box.append(b); }
+      document.getElementById('loading')?.append(box);
+    },
     progress(p, label) { load.target = Math.max(load.target, p); if (label) $('load-label').textContent = label; },
     ready() { load.target = 1; load.done = true; },
     setCount(n, total = 10) { count.textContent = `${n} / ${total}`; counter.classList.remove('pop'); void counter.offsetWidth; counter.classList.add('pop'); setTimeout(() => counter.classList.remove('pop'), 260); },

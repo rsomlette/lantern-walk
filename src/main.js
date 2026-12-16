@@ -10,7 +10,7 @@ import { setupForestUI } from './forest.js';
 import { createScore } from './score.js';
 import { createWeather, WEATHERS } from './weather.js';
 import { createClimate } from './climate.js';
-import { setupTogether } from './net/together.js';
+import { setupTogether, seedFromFriend } from './net/together.js';
 import { buildWorld, glowUniforms } from './world.js';
 import { FOG, buildSky, skyEnvMap, buildLights, buildLanterns, buildPointLights, buildPools, lightTime } from './lighting.js';
 import { buildFireflies, buildMist, buildSparks, buildDust } from './fx.js';
@@ -71,10 +71,21 @@ const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 90
 
 async function start() {
   // loading bar: downloads fill 0–85 %, then each build step gets its share and lets the screen redraw before it runs
-  const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  // one frame, or 200 ms if the browser gives none (a window that is hidden or behind another gets no frames at all:
+  // loading must not wait for it to come to the front)
+  const frame = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 200); });
   let downloading = true; const watch = () => { if (!downloading) return; ui.progress(0.85 * downloadProgress()); requestAnimationFrame(watch); }; watch();
   const hero = initialHero();
+  // an invite link (?room=… without a seed): find the friend while the models download, and walk their forest
+  const q00 = new URLSearchParams(location.search), friendSeed = q00.get('room') && !q00.get('seed') ? seedFromFriend(q00.get('room'), {
+    onSlow: (alone) => ui.loadingChoice('your friend isn\'t in the forest yet · keep waiting, or', 'walk alone', () => alone(randomSeed())),
+    onError: (e) => { if (e?.code === 'room-full') ui.loadingChoice('this walk already has two people in it', 'walk alone', () => location.assign(location.pathname)); },
+  }) : null;
   const [, mageGltf] = await Promise.all([loadModels(MODELS), loadHero(hero)]);
+  if (friendSeed) {
+    downloading = false; ui.progress(0.85, 'finding your friend…');
+    const s = await friendSeed; q00.set('seed', s); history.replaceState(null, '', `${location.pathname}?${q00}`); ui.loadingChoice(null);
+  }
   downloading = false; ui.progress(0.86, 'growing the forest'); await frame();
   // the forest: ?seed=… (any text) or a fresh random one each visit; ?seed=classic is the hand-made wood
   const q0 = new URLSearchParams(location.search), dense = matchMedia('(pointer: coarse)').matches ? 1800 : 5200;
@@ -202,6 +213,8 @@ async function start() {
   window.__game.together = () => together.debug();
   setupForestUI({ layout, seed: seedName, hero: () => heroes.current, climate, debug: params.has('debug'), onGo: (s) => together.newForest(s) });
   ui.progress(0.96, 'waking the fireflies'); await frame();
+  const slowGPU = !renderer.extensions.has('KHR_parallel_shader_compile');   // e.g. Brave: shaders compile one by one
+  if (slowGPU) ui.progress(0.97, 'lighting the night (this browser takes a little longer)');
   // compile shaders now, not as a freeze on the first frame, for both the day lights and the night ones (the night
   // switches the moon off and the staff's spotlight on: other lights, other shader variants)
   const was = [modes.mode, modes.time]; modes.setGameplay(was[0] === 'dark' ? 'dusk' : 'dark', was[0] === 'dark' ? 'dusk' : 'night');
