@@ -16,14 +16,14 @@ const now = () => Math.floor(Date.now() / 1000);
  * A channel for one room. send(name, data) queues a message (sent in the next bundle); on(name, fn) listens.
  * The first other player heard becomes the partner; others are ignored (walks are for two).
  */
-export async function openChannel(code, { relays = RELAYS, flushMs = 200, helloMs = 2000, goneMs = 9000, onPeer } = {}) {
+export async function openChannel(code, { relays = RELAYS, flushMs = 200, helloMs = 2000, goneMs = 9000, onPeer, onFull } = {}) {
   const key = await crypto.subtle.importKey('raw', await sha('lantern-walk/key|' + code), 'AES-GCM', false, ['encrypt', 'decrypt']);
   const topic = hex(await sha('lantern-walk/topic|' + code)).slice(0, 40);
   const kind = 20000 + (parseInt(topic.slice(0, 6), 16) % 10000);   // 20000–29999: ephemeral events
   const { secretKey, publicKey } = schnorr.keygen(), pubkey = hex(publicKey);
   const self = hex(crypto.getRandomValues(new Uint8Array(6)));
   const handlers = {}, seen = new Set(), sockets = [];
-  let queue = [], partner = null, lastHeard = 0, lastSent = 0, closed = false, flushT = null;
+  let queue = [], partner = null, lastHeard = 0, lastSent = 0, closed = false, flushT = null, full = false;
   const opened = now();
   const stats = { sent: 0, got: 0, old: 0, bad: 0, mine: 0, other: 0, used: 0, relay: {}, said: [] };   // for debugging a walk
   const others = new Map();   // sender → when last heard
@@ -52,9 +52,12 @@ export async function openChannel(code, { relays = RELAYS, flushMs = 200, helloM
     let m; try { m = await open(ev.content); } catch { stats.bad++; return; }   // not ours (wrong key)
     if (!m || m.f === self) { stats.mine++; return; }
     const t = Date.now(); others.set(m.f, t);
-    // the partner is whoever is talking: if the one we had went quiet (a closed tab, a reload), the next one takes over
-    if (partner && m.f !== partner) { if (t - lastHeard < 3000) { stats.other++; return; } partner = null; }
-    const joined = !partner; partner = m.f; lastHeard = t; stats.used++;
+    // every bundle says who its sender walks with (m.t): someone walking with a third person is taken (walks are for two)
+    if (m.t && m.t !== self) { stats.other++; if (m.f === partner) partner = null; if (!partner && !full) { full = true; onFull?.(); } return; }
+    // walks are for two: once we have a partner, others are ignored until the partner has been quiet for goneMs
+    // (a closed tab, a reload: the tick below lets them go, and the next one to talk takes over)
+    if (partner && m.f !== partner) { stats.other++; return; }
+    const joined = !partner; partner = m.f; lastHeard = t; stats.used++; full = false;
     if (joined) onPeer?.(true);
     for (const [name, data] of m.m || []) for (const fn of handlers[name] || []) fn(data);
   }
@@ -72,7 +75,7 @@ export async function openChannel(code, { relays = RELAYS, flushMs = 200, helloM
   function flush() {
     flushT = null;
     if (!queue.length) return;
-    const m = queue; queue = []; publish({ f: self, m }).catch(() => {});
+    const m = queue; queue = []; publish({ f: self, t: partner, m }).catch(() => {});
   }
   const tick = setInterval(() => {
     if (Date.now() - lastSent > helloMs && !queue.length) { queue.push(['hi', 0]); flush(); }   // presence
@@ -87,6 +90,8 @@ export async function openChannel(code, { relays = RELAYS, flushMs = 200, helloM
     get relaysOpen() { return sockets.filter((s) => s.ws?.readyState === 1).length; },
     send(name, data) { queue.push([name, data]); if (!flushT) flushT = setTimeout(flush, Math.max(0, flushMs - (Date.now() - lastSent))); },
     /** replace any queued message of this kind (poses: only the newest matters) */
+    /** the partner is known from elsewhere (the direct link): walk with them, whoever else was heard first */
+    pair(id) { if (!id || id === self || partner === id) return; const was = !!partner; partner = id; lastHeard = Date.now(); full = false; if (!was) onPeer?.(true); },
     sendLatest(name, data) { queue = queue.filter(([n]) => n !== name); this.send(name, data); },
     on(name, fn) { (handlers[name] ||= []).push(fn); },
     close() { closed = true; clearInterval(tick); for (const s of sockets) s.ws?.close(); },

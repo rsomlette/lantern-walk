@@ -30,20 +30,24 @@ export function explain(e) {
  */
 async function openLink(code) {
   const [{ joinRoom }, { openChannel }] = await Promise.all([import('trystero'), import('./nostr.js')]);
+  const direct = new Set(), on = { change: [], error: [] };
+  let was = false, full = false;   // full: the relays say both others are walking together already
+  const change = () => { const now = link.connected; if (now !== was) { was = now; on.change.forEach((f) => f(now)); } };
+  const ch = await openChannel(code, { onPeer: () => { full = false; change(); },
+    onFull: () => { full = true; change(); if (!link.connected) on.error.forEach((f) => f({ code: 'room-full' })); } });
   const noDirect = new URLSearchParams(location.search).has('relay');
   const room = joinRoom({ appId: APP, password: code, identity: 'none', maxUsers: 2,
     ...(noDirect ? { rtcConfig: { iceServers: [], iceTransportPolicy: 'relay' } } : {}) }, code);   // walks are for two
   const act = {}; for (const n of ACTIONS) act[n] = room.makeAction(n);
-  const direct = new Set(), on = { change: [], error: [] };
-  let was = false;
-  const change = () => { const now = link.connected; if (now !== was) { was = now; on.change.forEach((f) => f(now)); } };
-  room.onPeerJoin(({ peerId }) => { direct.add(peerId); change(); });
+  const hello = room.makeAction('hello');   // over the direct link: our id on the relays, so both relay sides pair up too
+  hello.onMessage((id) => ch.pair(id));
+  room.onPeerJoin(({ peerId }) => { direct.add(peerId); hello.send(ch.self, { target: peerId }).catch(() => {}); change(); });
   room.onPeerLeave(({ peerId }) => { direct.delete(peerId); change(); });
-  room.onError?.((e) => { console.warn('together:', e); if (!link.connected || e?.code === 'room-full') on.error.forEach((f) => f(e)); });
-  const ch = await openChannel(code, { onPeer: () => change() });
+  // a failed direct connection is normal on many networks (the relays take over), so only a full room is news to the player
+  room.onError?.((e) => { console.warn('together:', e?.code, e?.message); if (e?.code === 'room-full') on.error.forEach((f) => f(e)); });
   const link = {
     code,
-    get connected() { return direct.size > 0 || !!ch.peer; },
+    get connected() { return direct.size > 0 || !!ch.peer; }, get full() { return full; },
     get mode() { return direct.size ? 'direct' : ch.peer ? 'relay' : 'none'; },
     send(n, d) {
       if (direct.size) act[n].send(d).catch(() => {});
@@ -119,7 +123,7 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
     link.on('forest', ({ s }) => { ui.toast('your friend found a new forest…'); setTimeout(() => goTo(s), 900); });
     link.onChange((on) => {
       if (on) { show(here()); ui.toast('your friend joined you', 3000); link.send('state', mine()); }
-      else { friend.gone(); show('your friend left · the link still works'); ui.toast('your friend left'); }
+      else { friend.gone(); if (!link.full) { show('your friend left · the link still works'); ui.toast('your friend left'); } }
     });
     link.onError((e) => { if (!connected()) show(explain(e)); });
     if (connected()) { show(here()); link.send('state', mine()); }
@@ -136,6 +140,20 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
   }
 
   // ---- what we tell the friend ----
+  // On its own timer, not the frame loop: the walk keeps talking while the menu is open (copying the invite) or the tab
+  // is in the background (sending the link), when the game draws no frames.
+  let lastNet = performance.now();
+  setInterval(() => {
+    const now = performance.now(), dt = Math.min(1, (now - lastNet) / 1000); lastNet = now;
+    if (!connected()) return;
+    const relay = link.mode === 'relay';
+    if (link.mode !== wasMode) { wasMode = link.mode; friend.setDelay(relay ? 0.45 : 0.15); show(here()); }   // further behind through the relays: smooth anyway
+    if ((sendT -= dt) <= 0) {
+      sendT = relay ? 0.2 : 1 / 12; const p = player.root.position, [a, s] = player.anim, ai = Math.max(0, ANIMS.indexOf(a));
+      link.send('pose', [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +player.facing.toFixed(3), ai, +s.toFixed(2)]);
+    }
+    if ((stateT -= dt) <= 0) { stateT = relay ? 6 : 4; link.send('state', mine()); }
+  }, 1000 / 12);
   orbs.onTake = (i) => link?.send('gem', { e: epoch, i });
   modes.onLamp = (i) => link?.send('lamp', { e: epoch, i });
   modes.onThrow = (x, z) => { const p = player.root.position; link?.send('sun', { x, z, fx: p.x, fz: p.z }); };
@@ -162,14 +180,6 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
       if (!link) return;
       friend.update(dt);
       const night = modes.mode === 'dark'; if (night !== wasNight) { wasNight = night; friend.setNight(night); }
-      if (!connected()) return;
-      const relay = link.mode === 'relay';
-      if (link.mode !== wasMode) { wasMode = link.mode; friend.setDelay(relay ? 0.45 : 0.15); show(here()); }   // further behind through the relays: smooth anyway
-      if ((sendT -= dt) <= 0) {
-        sendT = relay ? 0.2 : 1 / 12; const p = player.root.position, [a, s] = player.anim, ai = Math.max(0, ANIMS.indexOf(a));
-        link.send('pose', [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +player.facing.toFixed(3), ai, +s.toFixed(2)]);
-      }
-      if ((stateT -= dt) <= 0) { stateT = relay ? 6 : 4; link.send('state', mine()); }
     },
     debug: () => ({ code, peers: connected() ? 1 : 0, mode: link?.mode ?? 'none', epoch, net: link?.stats, friend: friend ? { here: friend.here, hero: friend.hero, x: +friend.root.position.x.toFixed(2), z: +friend.root.position.z.toFixed(2) } : null }),
   };
