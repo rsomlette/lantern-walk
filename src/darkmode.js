@@ -76,7 +76,10 @@ export function createModes(ctx) {
   /** L: a blended look; night: how much of it is night (0..1); W: the weather's mix (weather.js) */
   function applyLook(L, night, W) {
     const lit = 1 - night;   // clouds grey the sky only while there is daylight to grey
-    scene.fog.color.copy(L.fog).lerp(GREY, W.grey * lit); scene.fog.density = L.fogD * W.fog;
+    // at night thick weather would swallow the glowing mushrooms (the only light besides the staff): the fog thickens
+    // far less, and mist makes the glow a little stronger instead, as if it lit up the haze
+    const fogMul = 1 + (W.fog - 1) * (1 - 0.7 * night), haze = 1 + 0.6 * Math.max(0, W.fog - 1) * night;
+    scene.fog.color.copy(L.fog).lerp(GREY, W.grey * lit); scene.fog.density = L.fogD * fogMul;
     domeU.zen.value.copy(L.zen).lerp(GREY, W.grey * 0.6 * lit); domeU.mid.value.copy(L.mid).lerp(GREY, W.grey * lit); domeU.hor.value.copy(L.hor).lerp(GREY, W.grey * lit);
     sky.userData.stars.material.uniforms.uDim.value = L.stars * (1 - W.grey);
     lights.hemi.intensity = L.hemi * (0.6 + 0.4 * W.light); lights.hemi.color.copy(L.hemiSky); lights.hemi.groundColor.copy(L.hemiGround);
@@ -85,10 +88,10 @@ export function createModes(ctx) {
     water.material.envMapIntensity = L.env; fx.fireflies.visible = L.fireflies > 0.5;
     player.staffLight.intensity = L.staff[0]; player.staffLight.distance = L.staff[1];
     spot.intensity = 26 * clamp01(2 * night - 1);   // the staff's shadow-casting light comes up as the night deepens
-    glowUniforms.uDim.value = L.glowDim; fx.mist.userData.gain = L.mist * W.mist;
+    glowUniforms.uDim.value = L.glowDim * haze; fx.mist.userData.gain = L.mist * W.mist;
     scene.getObjectByName('wind')?.userData.setDim(L.motes);
-    for (const s of points.lights) if (!s.lantern) s.gain = L.glowLight;
-    poolInfo.glow.forEach((i) => pools.userData.setStrength(i, poolInfo.base[i] * L.pool));
+    for (const s of points.lights) if (!s.lantern) s.gain = L.glowLight * haze;
+    poolInfo.glow.forEach((i) => pools.userData.setStrength(i, poolInfo.base[i] * L.pool * haze));
     post.vignette.darkness = L.vignette; post.bloom.intensity = L.bloom;
   }
   /** the gameplay side, switched only when it changes: night = the staff's spotlight and the suns */

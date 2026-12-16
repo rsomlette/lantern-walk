@@ -18,7 +18,7 @@ export const PRESETS = {
     fog: '#000000', fogD: 0.05, zen: '#020309', mid: '#020207', hor: '#030308',
     hemi: 0.05, hemiSky: '#2a3050', hemiGround: '#05070a', moon: 0, moonColor: '#9db4ff', dir: [-14, 30, 16],
     rim: 2.2, rimColor: '#ffbe7a', staff: [5, 7], env: 0.06, vignette: 0.7, bloom: 1.6,
-    glowDim: 0.18, glowLight: 0.22, pool: 0.28, mist: 0.2, stars: 0.35, fireflies: true, motes: 0.3,
+    glowDim: 0.24, glowLight: 0.28, pool: 0.34, mist: 0.2, stars: 0.35, fireflies: true, motes: 0.3,
   },
   day: {
     fog: '#a9bfd2', fogD: 0.017, zen: '#3f7fd6', mid: '#93bfea', hor: '#e9f1fb',

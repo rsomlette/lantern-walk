@@ -51,7 +51,7 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     state.ended = on; document.body.classList.toggle('ended', on);
     title.textContent = on ? heading : 'Paused';
     resumeBtn.innerHTML = on ? '▶&nbsp; Keep exploring' : resumeLabel;
-    $('restart').innerHTML = on ? '↺&nbsp; Play again' : restartLabel; $('restart').toggleAttribute('data-default', on);
+    $('restart').innerHTML = on ? '↺&nbsp; Play this forest again' : restartLabel;   // the new-forest button (shown only now) is the default
     $('pause-end').innerHTML = text;   // our own markup (stars), never user input
   }
   function pause() {
@@ -81,7 +81,7 @@ export function setupDesktop({ dom, player, modes, audio, ui }) {
     if (!state.started) return;
     if (e.code === 'Escape') { if (state.ended) resume(); else if (state.paused) { if (!lockMode) resume(); } else pause(); return; }   // with lock, the browser's Esc releases the mouse → pause
     if (!state.paused && !state.ended) return;
-    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); state.ended ? restartNow() : resume(); }
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); state.ended ? $('nextforest').click() : resume(); }
     if (e.code === 'KeyR') restartNow();
     if (document.body.classList.contains('debug')) { const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code); if (n) { modes.setMode(['dawn', 'day', 'dusk', 'dark'][n[1] - 1]); refresh(); } }   // ?debug only
     if (e.code === 'KeyM') setTimeout(refresh, 0);   // main.js toggles the sound
