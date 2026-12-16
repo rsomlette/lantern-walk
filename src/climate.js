@@ -24,7 +24,7 @@ export function createClimate({ seed, modes, weather, ui, refreshEnv }) {
     const time = k < 0.5 ? a : b, mode = night > 0.5 ? 'dark' : 'dusk';
     if (!last || time !== last.time || mode !== last.mode) {
       if (last && started && mode !== last.mode) ui.toast(mode === 'dark' ? 'night is falling · your staff is your light' : 'dawn breaks', 3500);
-      modes.setGameplay(mode, time); last = { time, mode };
+      last = { time, mode }; modes.setGameplay(mode, time);   // last first: the 'mode' event's listeners read climate.time
     }
     if ((envT += dt) > 10 && night < 0.9) { envT = 0; refreshEnv?.(); }   // the water reflects the sky as it changes
   }
