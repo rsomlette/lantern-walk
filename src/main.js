@@ -10,7 +10,7 @@ import { setupForestUI } from './forest.js';
 import { createScore } from './score.js';
 import { createWeather, WEATHERS } from './weather.js';
 import { createClimate } from './climate.js';
-import { setupTogether, seedFromFriend } from './net/together.js';
+import { setupTogether, seedFromFriend, explain } from './net/together.js';
 import { buildWorld, glowUniforms } from './world.js';
 import { FOG, buildSky, skyEnvMap, buildLights, buildLanterns, buildPointLights, buildPools, lightTime } from './lighting.js';
 import { buildFireflies, buildMist, buildSparks, buildDust } from './fx.js';
@@ -78,8 +78,8 @@ async function start() {
   const hero = initialHero();
   // an invite link (?room=… without a seed): find the friend while the models download, and walk their forest
   const q00 = new URLSearchParams(location.search), friendSeed = q00.get('room') && !q00.get('seed') ? seedFromFriend(q00.get('room'), {
-    onSlow: (alone) => ui.loadingChoice('your friend isn\'t in the forest yet · keep waiting, or', 'walk alone', () => alone(randomSeed())),
-    onError: (e) => { if (e?.code === 'room-full') ui.loadingChoice('this walk already has two people in it', 'walk alone', () => location.assign(location.pathname)); },
+    onSlow: (alone) => document.getElementById('load-choice') || ui.loadingChoice('still looking for your friend (their game needs to be open) · keep waiting, or', 'walk alone', () => alone(randomSeed())),
+    onError: (e) => ui.loadingChoice(explain(e) + ' ·', 'walk alone', () => location.assign(location.pathname)),
   }) : null;
   const [, mageGltf] = await Promise.all([loadModels(MODELS), loadHero(hero)]);
   if (friendSeed) {

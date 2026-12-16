@@ -16,9 +16,18 @@ import { createFriend, ANIMS } from './friend.js';
 const APP = 'lantern-walk/rsomlette.github.io', V = 1;
 const ACTIONS = ['pose', 'state', 'gem', 'lamp', 'sun', 'restart', 'forest'];
 let early = null;   // a room opened before the forest was built (an invite link that has no seed)
+/** a connection problem in plain words */
+export function explain(e) {
+  const m = String(e?.message || e?.code || e || '');
+  if (e?.code === 'room-full') return 'this walk already has two people in it';
+  if (/SDP|TURN|ICE|connect to peer/i.test(m)) return 'found your friend, but your two networks won\'t let the browsers connect directly (a VPN, a firewall or a strict network can do this)';
+  return 'could not connect: ' + m;
+}
 async function openRoom(code) {
   const { joinRoom } = await import('trystero');
-  const room = joinRoom({ appId: APP, password: code, identity: 'none', maxUsers: 2 }, code);   // walks are for two
+  // ?relay: only relayed connections (to test a TURN relay; without one it shows what a blocked network looks like)
+  const relayOnly = new URLSearchParams(location.search).has('relay');
+  const room = joinRoom({ appId: APP, password: code, identity: 'none', maxUsers: 2, ...(relayOnly ? { rtcConfig: { iceTransportPolicy: 'relay' } } : {}) }, code);   // walks are for two
   const act = {}; for (const n of ACTIONS) act[n] = room.makeAction(n);
   const peers = new Set(); room.onPeerJoin(({ peerId }) => peers.add(peerId)); room.onPeerLeave(({ peerId }) => peers.delete(peerId));
   return { code, room, act, peers };
@@ -84,7 +93,7 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
     act.forest.onMessage(({ s }) => { ui.toast('your friend found a new forest…'); setTimeout(() => goTo(s), 900); });
     room.onPeerJoin(() => { peers++; show('your friend is here ✨'); ui.toast('your friend joined you', 3000); act.state.send(mine()); });
     room.onPeerLeave(() => { peers = Math.max(0, peers - 1); friend.gone(); show(peers ? 'your friend is here ✨' : 'your friend left · the link still works'); if (!peers) ui.toast('your friend left'); });
-    room.onError?.((e) => { console.warn('together:', e); show(e?.code === 'room-full' ? 'this walk already has two people in it' : 'could not connect: ' + (e?.message || e?.code || 'unknown error')); });
+    room.onError?.((e) => { console.warn('together:', e); if (!peers) show(explain(e)); });
     if (peers) { show('your friend is here ✨'); act.state.send(mine()); }
     else show(copied ? COPIED : 'waiting for your friend… send them the link');
   }
