@@ -49,7 +49,7 @@ and the time played), so all the two players send each other is where they are a
 
 Some networks (VPNs, firewalls, many office and mobile networks) block direct connections between browsers. Then the
 walk goes through those same public Nostr relays instead (`src/net/nostr.js`): short-lived messages that the relays
-pass on and don't store, encrypted with the room code, about five a second. It adds a little delay (around 150 ms) and
+pass on and don't store, encrypted with the room code, ten a second. It adds a little delay (around 150 ms) and
 needs no account or server of our own, and it works on any network that can open the game's page. Add `&relay` to a
 link to try this mode on purpose.
 
@@ -122,6 +122,7 @@ game uses). `tools/heroes/witch.json` holds her colours.
 - [three.js](https://threejs.org/) and [postprocessing](https://github.com/pmndrs/postprocessing)
 - [Vite](https://vite.dev/)
 - [Trystero](https://github.com/dmotz/trystero) for walking together
+- [@geckos.io/snapshot-interpolation](https://github.com/geckosio/snapshot-interpolation) to show your friend's movement smoothly
 
 ## Credits
 

@@ -6,13 +6,13 @@
 // The link is only a room code: whoever opens it connects first and gets the forest's seed from their friend
 // (seedFromFriend), and keeps their own character. The forest is the same because the seed is; the sky is the same
 // because it only depends on the seed and how long the walk has been going. So the two players only exchange:
-//   pose   [x, y, z, facing, anim, anim speed], ~12 a second direct, 5 through the relays
+//   pose   a snapshot { id, time, state: [{ x, y, z, f, a, s }] }, 12 a second direct, 10 through the relays
 //   state  { v, seed, epoch, t, gems, lamps, hero }: on joining and every few seconds. Merged, not obeyed: a gem or a
 //          lamp counts as taken if either has taken it, the clock follows whoever has walked longer. So there is no
 //          host, nobody has to join first, and a reload just rejoins.
 //   gem / lamp / sun   as they happen; restart (epoch + 1) and forest (a new seed) take both players along.
 // All of this is only downloaded when it is needed (an invite, or a link with ?room=).
-import { createFriend, ANIMS } from './friend.js';
+import { createFriend, ANIMS, poseSnapshot } from './friend.js';
 
 const APP = 'lantern-walk/rsomlette.github.io', V = 1;
 const ACTIONS = ['pose', 'state', 'gem', 'lamp', 'sun', 'restart', 'forest'];
@@ -33,7 +33,7 @@ async function openLink(code) {
   const direct = new Set(), on = { change: [], error: [] };
   let was = false, full = false;   // full: the relays say both others are walking together already
   const change = () => { const now = link.connected; if (now !== was) { was = now; on.change.forEach((f) => f(now)); } };
-  const ch = await openChannel(code, { onPeer: () => { full = false; change(); },
+  const ch = await openChannel(code, { flushMs: 100, onPeer: () => { full = false; change(); },
     onFull: () => { full = true; change(); if (!link.connected) on.error.forEach((f) => f({ code: 'room-full' })); } });
   const noDirect = new URLSearchParams(location.search).has('relay');
   const room = joinRoom({ appId: APP, password: code, identity: 'none', maxUsers: 2,
@@ -147,13 +147,13 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
     const now = performance.now(), dt = Math.min(1, (now - lastNet) / 1000); lastNet = now;
     if (!connected()) return;
     const relay = link.mode === 'relay';
-    if (link.mode !== wasMode) { wasMode = link.mode; friend.setDelay(relay ? 0.45 : 0.15); show(here()); }   // further behind through the relays: smooth anyway
+    if (link.mode !== wasMode) { wasMode = link.mode; friend.setBuffer(relay ? 200 : 170); show(here()); }   // two send intervals behind
     if ((sendT -= dt) <= 0) {
-      sendT = relay ? 0.2 : 1 / 12; const p = player.root.position, [a, s] = player.anim, ai = Math.max(0, ANIMS.indexOf(a));
-      link.send('pose', [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +player.facing.toFixed(3), ai, +s.toFixed(2)]);
+      sendT = Math.max(0, sendT + (relay ? 0.1 : 1 / 12)); const p = player.root.position, [a, s] = player.anim, ai = Math.max(0, ANIMS.indexOf(a));
+      link.send('pose', poseSnapshot(+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +player.facing.toFixed(3), ai, +s.toFixed(2)));
     }
     if ((stateT -= dt) <= 0) { stateT = relay ? 6 : 4; link.send('state', mine()); }
-  }, 1000 / 12);
+  }, 25);
   orbs.onTake = (i) => link?.send('gem', { e: epoch, i });
   modes.onLamp = (i) => link?.send('lamp', { e: epoch, i });
   modes.onThrow = (x, z) => { const p = player.root.position; link?.send('sun', { x, z, fx: p.x, fz: p.z }); };
@@ -181,6 +181,6 @@ export function setupTogether({ seed, scene, renderer, camera, world, player, he
       friend.update(dt);
       const night = modes.mode === 'dark'; if (night !== wasNight) { wasNight = night; friend.setNight(night); }
     },
-    debug: () => ({ code, peers: connected() ? 1 : 0, mode: link?.mode ?? 'none', epoch, net: link?.stats, friend: friend ? { here: friend.here, hero: friend.hero, x: +friend.root.position.x.toFixed(2), z: +friend.root.position.z.toFixed(2) } : null }),
+    debug: () => ({ code, peers: connected() ? 1 : 0, mode: link?.mode ?? 'none', epoch, net: link?.stats, friend: friend ? { timing: friend.timing, here: friend.here, hero: friend.hero, x: +friend.root.position.x.toFixed(2), z: +friend.root.position.z.toFixed(2) } : null }),
   };
 }
